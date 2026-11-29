@@ -15,6 +15,7 @@ DroidWeb installe l'émulateur Android officiel de Google (le vrai système Andr
 ## ✨ Fonctionnalités
 
 - **📊 Diagnostic de la machine** : calcul CPU, RAM, disque, virtualisation matérielle (VT-x/AMD-V, KVM, Hypervisor.framework), puis **recommandation par version d'Android** : ✅ recommandé / ⚠️ possible mais lent / ❌ trop gourmand / 🚫 indisponible, avec les raisons.
+- **🗓️ Plage supportée : Android 9 (API 28) → Android 16 (API 36)**, sur toutes les plateformes (Mac Apple Silicon en arm64-v8a, Intel/AMD en x86_64), avec ou sans services Google. Vérifié contre le dépôt Google : images arm64-v8a de l'API 21 à 36, `google_apis_playstore` de l'API 28 à 36. L'installateur replie automatiquement le canal d'image si besoin.
 - **⬇️ Installation en un clic** : JDK 17, Node.js, outils Android Google, image système, appareil virtuel, interface web — tout est téléchargé automatiquement (~4 Go au premier lancement).
 - **🔒 Services Google optionnels** : image « Google APIs + Play Store », « Google APIs seules », ou **AOSP sans Google** (plus léger et privé), avec préinstallation facultative de **F-Droid** et **Aurora Store**.
 - **📦 Gestionnaire d'APK** : glissez-déposez des `.apk`, ils s'installent dans Android (`adb install`), avec liste des applis installées, lancement et désinstallation en un clic.

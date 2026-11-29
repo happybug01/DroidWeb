@@ -1,21 +1,27 @@
 'use strict';
 // Moteur de recommandation : quelle version d'Android virtualiser selon la machine ?
 // Statuts : recommande | possible | deconseille | indisponible
+// Plage supportée par DroidWeb : Android 9 (API 28) jusqu'au dernier Android connu.
+// Vérifié contre le dépôt Google (sdkmanager --list, nov. 2026) : les images
+// arm64-v8a existent de l'API 21 à 36 (google_apis + default) et google_apis_playstore
+// de l'API 28 à 36. -> Android 9..16 fonctionnent aussi bien sur Mac Apple Silicon que x86_64.
+// À chaque nouvelle version d'Android, ajouter une ligne ici (et le repli de canal
+// dans installer.js fera le reste).
 const VERSIONS = [
-  { api: 25, name: 'Android 7.1 Nougat', minRAM: 4, recRAM: 6, tag: 'Le plus léger' },
-  { api: 27, name: 'Android 8.1 Oreo', minRAM: 4, recRAM: 6 },
-  { api: 28, name: 'Android 9 Pie', minRAM: 6, recRAM: 8 },
+  { api: 28, name: 'Android 9 Pie', minRAM: 6, recRAM: 8, tag: 'Le plus ancien supporté' },
   { api: 29, name: 'Android 10', minRAM: 6, recRAM: 8 },
   { api: 30, name: 'Android 11', minRAM: 8, recRAM: 10 },
   { api: 31, name: 'Android 12', minRAM: 8, recRAM: 12 },
   { api: 32, name: 'Android 12L', minRAM: 8, recRAM: 12 },
   { api: 33, name: 'Android 13', minRAM: 10, recRAM: 12 },
-  { api: 34, name: 'Android 14', minRAM: 12, recRAM: 16, tag: 'Le plus récent' },
+  { api: 34, name: 'Android 14', minRAM: 10, recRAM: 12 },
+  { api: 35, name: 'Android 15', minRAM: 12, recRAM: 16 },
+  { api: 36, name: 'Android 16', minRAM: 12, recRAM: 16, tag: 'Le plus récent' },
 ];
 
-// Les images ARM64 (arm64-v8a) n'existent qu'à partir d'API 28.
-// Sur un Mac Apple Silicon (arm64), seules ces images peuvent tourner.
-const ARM64_MIN_API = 28;
+// Images ARM64 (arm64-v8a) disponibles depuis l'API 21 (vérifié via sdkmanager --list).
+// Sur un Mac Apple Silicon (arm64), seules les images arm64 peuvent tourner nativement.
+const ARM64_MIN_API = 21;
 
 const fmt = (n) => (n === null || n === undefined ? '?' : String(Math.round(n * 10) / 10).replace('.', ','));
 

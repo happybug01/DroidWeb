@@ -166,11 +166,19 @@ async function installInterne(opts) {
     input: 'y\n'.repeat(40),
   });
 
-  // 5. Paquets : platform-tools, emulator, image système choisie
-  const pkg = `system-images;android-${opts.api};${opts.imageType};${opts.imageArch}`;
-  log(`⬇ Installation de l'image ${pkg} (plusieurs Go, patience ...) ...`);
-  const r = await run(sdkman, ['--sdk_root=' + P.sdk, 'platform-tools', 'emulator', pkg], { onData: (s) => { const l = s.trim(); if (l) log('   ' + l.split('\n').pop()); } });
-  if (r.code !== 0) throw new Error('Échec sdkmanager : ' + r.out.slice(-800));
+  // 5. Paquets : platform-tools, emulator, image système choisie.
+  //    Repli automatique de canal si l'image demandée n'existe pas pour cet API/arch
+  //    (ex. google_apis_playstore avant API 28) : on essaie default, puis google_apis.
+  const channels = [...new Set([opts.imageType, 'google_apis', 'default'])];
+  let pkg = null;
+  for (const ch of channels) {
+    const cand = `system-images;android-${opts.api};${ch};${opts.imageArch}`;
+    log(`⬇ Installation de l'image ${cand} (plusieurs Go, patience ...) ...`);
+    const r = await run(sdkman, ['--sdk_root=' + P.sdk, 'platform-tools', 'emulator', cand], { onData: (s) => { const l = s.trim(); if (l) log('   ' + l.split('\n').pop()); } });
+    if (r.code === 0) { pkg = cand; break; }
+    log(`⚠ ${cand} indisponible pour cet appareil, essai du canal suivant ...`);
+  }
+  if (!pkg) throw new Error(`Aucune image système disponible pour API ${opts.api} / ${opts.imageArch}`);
   if (process.platform !== 'win32') {
     try { execFileSync('chmod', ['-R', '+x', path.join(P.sdk, 'emulator')]); } catch {}
     try { execFileSync('chmod', ['-R', '+x', path.join(P.sdk, 'platform-tools')]); } catch {}
