@@ -94,9 +94,16 @@ async function startServer(log = () => {}) {
   if (!fs.existsSync(P.ws)) throw new Error('ws-scrcpy non installé : lancez l\'installation.');
   log('🌐 Démarrage de l\'interface web (port ' + P.port + ') ...');
   const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  const child = spawn(path.join(toolPaths().nodeBin, npmCmd), ['start'], { cwd: P.ws, env: envWithTools(), detached: process.platform !== 'win32', stdio: ['ignore', fs.openSync(path.join(P.logs, 'ws.log'), 'a'), fs.openSync(path.join(P.logs, 'ws.err.log'), 'a')] });
+  // Si les assets web sont déjà compilés (dist/index.js), lancer le serveur directement
+  // (évite le rebuild webpack à chaque démarrage) ; sinon retomber sur « npm start » à la racine.
+  const distIndex = path.join(P.ws, 'dist', 'index.js');
+  const useDist = fs.existsSync(distIndex);
+  const child = useDist
+    ? spawn(path.join(toolPaths().nodeBin, process.platform === 'win32' ? 'node.exe' : 'node'), ['index.js'], { cwd: path.join(P.ws, 'dist'), env: envWithTools(), detached: process.platform !== 'win32', stdio: ['ignore', fs.openSync(path.join(P.logs, 'ws.log'), 'a'), fs.openSync(path.join(P.logs, 'ws.err.log'), 'a')] })
+    : spawn(path.join(toolPaths().nodeBin, npmCmd), ['start'], { cwd: P.ws, env: envWithTools(), detached: process.platform !== 'win32', stdio: ['ignore', fs.openSync(path.join(P.logs, 'ws.log'), 'a'), fs.openSync(path.join(P.logs, 'ws.err.log'), 'a')] });
   if (process.platform !== 'win32') child.unref();
   running.server = child;
+  try { fs.writeFileSync(path.join(P.root, 'ws.pid'), String(child.pid)); } catch {}
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 3000));
     if ((await status()).serverRunning) { log('✔ Interface web prête.'); return true; }
@@ -112,6 +119,11 @@ async function stopAll(log = () => {}) {
     } else {
       execSync("pkill -f 'ws-scrcpy' ; pkill -f 'emulator.*droidweb' ; true");
     }
+  } catch {}
+  try {
+    const pid = parseInt(fs.readFileSync(path.join(P.root, 'ws.pid'), 'utf8'), 10);
+    if (pid) process.kill(pid, 'SIGTERM');
+    fs.unlinkSync(path.join(P.root, 'ws.pid'));
   } catch {}
   if (running.emulator) { try { running.emulator.kill(); } catch {} running.emulator = null; }
   if (running.server) { try { running.server.kill(); } catch {} running.server = null; }

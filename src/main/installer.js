@@ -83,6 +83,19 @@ function run(cmd, args, opts = {}) {
   });
 }
 
+// Remplace node-pty par un stub (module natif inutile pour l'émulateur, qui plante
+// le serveur au démarrage s'il n'est pas compilé — compilation impossible sans Xcode CLT).
+function stubNodePty(dir) {
+  const nm = path.join(dir, 'node_modules', 'node-pty');
+  try {
+    if (!fs.existsSync(path.join(nm, 'lib', 'index.js'))) return; // absent : rien à faire
+    fs.rmSync(nm, { recursive: true, force: true });
+    fs.mkdirSync(nm, { recursive: true });
+    fs.writeFileSync(path.join(nm, 'package.json'), JSON.stringify({ name: 'node-pty', version: '0.0.0-stub', main: 'index.js' }));
+    fs.writeFileSync(path.join(nm, 'index.js'), "module.exports = { spawn: function () { throw new Error('node-pty non compilé : non nécessaire pour l\\'émulateur (adb en TCP).'); } };\n");
+  } catch {}
+}
+
 // Télécharge (si besoin) JDK, Node, outils Android, image, AVD, ws-scrcpy.
 // opts: { api, imageType: 'google_apis_playstore'|'google_apis'|'default', imageArch, ramMB, log(msg), progress(pct, msg) }
 let installEnCours = false;
@@ -194,16 +207,35 @@ async function installInterne(opts) {
   if (!fs.existsSync(path.join(P.ws, 'node_modules'))) {
     log('📦 Installation des composants web (quelques minutes) ...');
     const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const r3 = await run(path.join(toolPaths().nodeBin, npmCmd), ['install', '--no-audit', '--no-fund'], { cwd: P.ws, onData: (s) => { const l = s.trim(); if (l) log('   ' + l.split('\n').pop()); } });
-    if (r3.code !== 0) throw new Error('npm install a échoué : ' + r3.out.slice(-500));
+    const npmBin = path.join(toolPaths().nodeBin, npmCmd);
+    // --ignore-scripts : saute le postinstall de ws-scrcpy (setup-appium, qui
+    // relance un npm interne -> bug « Tracker idealTree already exists ») et le
+    // build natif de node-pty (inutile pour un émulateur, échoue sans Xcode CLT).
+    const npmArgs = ['install', '--no-audit', '--no-fund', '--legacy-peer-deps', '--ignore-scripts'];
+    let r3 = await run(npmBin, npmArgs, { cwd: P.ws, onData: (s) => { const l = s.trim(); if (l) log('   ' + l.split('\n').pop()); } });
+    if (r3.code !== 0) {
+      // Remède au bug npm « Tracker idealTree already exists » et états sales :
+      // on nettoie node_modules + lockfile et on réessaie une fois.
+      log('⚠ npm install a échoué (' + r3.out.slice(-200).replace(/\n/g, ' ') + ') — nettoyage et nouvel essai ...');
+      try { fs.rmSync(path.join(P.ws, 'node_modules'), { recursive: true, force: true }); } catch {}
+      try { fs.rmSync(path.join(P.ws, 'package-lock.json'), { force: true }); } catch {}
+      r3 = await run(npmBin, npmArgs, { cwd: P.ws, onData: (s) => { const l = s.trim(); if (l) log('   ' + l.split('\n').pop()); } });
+      if (r3.code !== 0) throw new Error('npm install a échoué : ' + r3.out.slice(-500));
+    }
   }
-  // Build des assets web si le projet le prévoit
+  // node-pty (shell USB, inutile pour l'émulateur) est un module natif : sans Xcode CLT
+  // son build échoue et le serveur ws-scrcpy plante au démarrage. On le remplace par un stub.
+  stubNodePty(P.ws);
+
+  // Build des assets web une seule fois (ws-scrcpy utilise le script « dist »)
   try {
     const pkgJson = JSON.parse(fs.readFileSync(path.join(P.ws, 'package.json'), 'utf8'));
-    if (pkgJson.scripts && pkgJson.scripts.build && !fs.existsSync(path.join(P.ws, 'dist'))) {
-      log('🔧 Compilation des assets web ...');
+    const buildScript = (pkgJson.scripts && (pkgJson.scripts.dist || pkgJson.scripts.build)) ? (pkgJson.scripts.dist ? 'dist' : 'build') : null;
+    if (buildScript && !fs.existsSync(path.join(P.ws, 'dist', 'index.js'))) {
+      log('🔧 Compilation des assets web (une seule fois, quelques minutes) ...');
       const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-      await run(path.join(toolPaths().nodeBin, npmCmd), ['run', 'build'], { cwd: P.ws });
+      const r4 = await run(path.join(toolPaths().nodeBin, npmCmd), ['run', buildScript], { cwd: P.ws, onData: (s) => { const l = s.trim(); if (l) log('   ' + l.split('\n').pop()); } });
+      if (r4.code !== 0) log('⚠ build web a échoué (' + r4.out.slice(-200).replace(/\n/g, ' ') + ') — le serveur le refera au démarrage.');
     }
   } catch {}
 
