@@ -1,0 +1,236 @@
+package com.droidweb.client
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.Socket
+
+private const val PORT = 8000
+
+private fun localIpv4(): String? {
+    try {
+        val ifs = NetworkInterface.getNetworkInterfaces()
+        while (ifs.hasMoreElements()) {
+            val nif = ifs.nextElement()
+            if (!nif.isUp || nif.isLoopback) continue
+            val addrs = nif.inetAddresses
+            while (addrs.hasMoreElements()) {
+                val a = addrs.nextElement()
+                if (!a.isLoopbackAddress && a.hostAddress.contains('.')) return a.hostAddress
+            }
+        }
+    } catch (_: Exception) {}
+    return null
+}
+
+private fun scanNetwork(onProgress: (Int) -> Unit): List<String> = run {
+    val ip = localIpv4() ?: return emptyList()
+    val prefix = ip.substringBeforeLast('.')
+    val found = mutableListOf<String>()
+    val jobs = (1..254).map { i ->
+        Thread {
+            try {
+                val s = Socket()
+                s.connect(InetSocketAddress("$prefix.$i", PORT), 120)
+                s.close()
+                synchronized(found) { found.add("$prefix.$i:$PORT") }
+            } catch (_: Exception) {}
+        }
+    }
+    var started = 0
+    jobs.chunked(48).forEach { chunk ->
+        chunk.forEach { it.start() }
+        chunk.forEach { it.join() }
+        started += chunk.size
+        onProgress(started * 100 / 254)
+    }
+    found.sorted()
+}
+
+@Composable
+fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit) {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("droidweb", Context.MODE_PRIVATE) }
+    var server by remember { mutableStateOf(prefs.getString("server", "") ?: "") }
+    var scanning by remember { mutableStateOf(false) }
+    var scanProgress by remember { mutableStateOf(0) }
+    var found by remember { mutableStateOf<List<String>>(emptyList()) }
+    val scope = rememberCoroutineScope()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(androidx.compose.ui.graphics.Color(0xFF1A237E), androidx.compose.ui.graphics.Color(0xFF0A0E1A)),
+                    radius = 1200f
+                )
+            )
+            .padding(24.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Smartphone,
+                contentDescription = null,
+                modifier = Modifier.size(72.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = "DroidWeb Client",
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+                text = "Connectez-vous au vrai Android qui tourne sur votre ordinateur",
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
+                fontSize = 14.sp,
+                modifier = Modifier.padding(top = 6.dp, bottom = 28.dp)
+            )
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    OutlinedTextField(
+                        value = server,
+                        onValueChange = { server = it; prefs.edit().putString("server", it).apply() },
+                        label = { Text("Adresse du serveur (IP:port)") },
+                        placeholder = { Text("ex. 192.168.1.20:8000") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        leadingIcon = { Icon(Icons.Default.Wifi, null) }
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = {
+                            val s = server.trim().removePrefix("http://").removeSuffix("/")
+                            if (s.isNotBlank()) onConnect("http://$s")
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        enabled = server.isNotBlank()
+                    ) {
+                        Icon(Icons.Default.QrCode, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("SE CONNECTER", fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                scanning = true
+                                found = emptyList()
+                                scope.launch {
+                                    val res = withContext(Dispatchers.Default) {
+                                        scanNetwork { p -> scanProgress = p }
+                                    }
+                                    found = res
+                                    scanning = false
+                                }
+                            },
+                            modifier = Modifier.weight(1f).height(46.dp),
+                            enabled = !scanning
+                        ) {
+                            if (scanning) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Scan $scanProgress%")
+                            } else {
+                                Icon(Icons.Default.Search, null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Scanner mon réseau")
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onBench,
+                            modifier = Modifier.weight(1f).height(46.dp)
+                        ) { Text("⚡ Tester cet appareil") }
+                    }
+                    if (found.isNotEmpty()) {
+                        Spacer(Modifier.height(14.dp))
+                        Text("Serveurs trouvés :", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        LazyColumn(modifier = Modifier.height(120.dp)) {
+                            items(found) { f ->
+                                Text(
+                                    "🖥 $f",
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { server = f; prefs.edit().putString("server", f).apply() }
+                                        .padding(vertical = 8.dp),
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                    }
+                    if (scanning && found.isEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text("Scan du réseau local en cours…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "L'ordinateur et ce téléphone doivent être sur le même Wi-Fi.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
+            )
+        }
+    }
+}

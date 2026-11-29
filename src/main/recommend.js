@@ -1,0 +1,71 @@
+'use strict';
+// Moteur de recommandation : quelle version d'Android virtualiser selon la machine ?
+// Statuts : recommande | possible | deconseille | indisponible
+const VERSIONS = [
+  { api: 25, name: 'Android 7.1 Nougat', minRAM: 4, recRAM: 6, tag: 'Le plus léger' },
+  { api: 27, name: 'Android 8.1 Oreo', minRAM: 4, recRAM: 6 },
+  { api: 28, name: 'Android 9 Pie', minRAM: 6, recRAM: 8 },
+  { api: 29, name: 'Android 10', minRAM: 6, recRAM: 8 },
+  { api: 30, name: 'Android 11', minRAM: 8, recRAM: 10 },
+  { api: 31, name: 'Android 12', minRAM: 8, recRAM: 12 },
+  { api: 32, name: 'Android 12L', minRAM: 8, recRAM: 12 },
+  { api: 33, name: 'Android 13', minRAM: 10, recRAM: 12 },
+  { api: 34, name: 'Android 14', minRAM: 12, recRAM: 16, tag: 'Le plus récent' },
+];
+
+// Les images ARM64 (arm64-v8a) n'existent qu'à partir d'API 28.
+// Sur un Mac Apple Silicon (arm64), seules ces images peuvent tourner.
+const ARM64_MIN_API = 28;
+
+const fmt = (n) => (n === null || n === undefined ? '?' : String(Math.round(n * 10) / 10).replace('.', ','));
+
+function recommend(bench) {
+  const arm64Only = bench.platform === 'darwin' && bench.arch === 'arm64';
+  const disk = bench.diskFreeGB;
+  return VERSIONS.map((v) => {
+    const reasons = [];
+    let status;
+    if (arm64Only && v.api < ARM64_MIN_API) {
+      status = 'indisponible';
+      reasons.push('Image x86_64 uniquement : incompatible avec un Mac Apple Silicon (ARM64)');
+    } else if (!bench.virtualization.available) {
+      status = 'deconseille';
+      reasons.push('Virtualisation matérielle non détectée : l\'émulateur sera très lent ou refusera de démarrer');
+    } else if (bench.ramTotalGB >= v.recRAM && (disk === null || disk >= 12)) {
+      status = 'recommande';
+      reasons.push(`${v.recRAM} Go de RAM recommandés — vous avez ${fmt(bench.ramTotalGB)} Go`);
+    } else if (bench.ramTotalGB >= v.minRAM && (disk === null || disk >= 10)) {
+      status = 'possible';
+      reasons.push(`Minimum ${v.minRAM} Go de RAM — fonctionnel mais peut manquer de fluidité (vous avez ${fmt(bench.ramTotalGB)} Go)`);
+    } else {
+      status = 'deconseille';
+      reasons.push(`Trop gourmand : ${v.minRAM} Go de RAM minimum requis, vous avez ${fmt(bench.ramTotalGB)} Go`);
+    }
+    if (disk !== null && disk < 10) {
+      if (status === 'recommande') status = 'possible';
+      reasons.push(`Espace disque faible : ${fmt(disk)} Go libres, ~10 Go nécessaires pour l'image Android`);
+    }
+    if (v.tag) reasons.push(v.tag);
+    return {
+      ...v,
+      status,
+      reasons,
+      imageArch: arm64Only ? 'arm64-v8a' : 'x86_64',
+      pkg: `system-images;android-${v.api};${'{TYPE}'};${arm64Only ? 'arm64-v8a' : 'x86_64'}`,
+    };
+  }).sort((a, b) => b.api - a.api);
+}
+
+// Verdict global lisible par un humain.
+function verdict(bench, recs) {
+  const top = recs.find((r) => r.status === 'recommande');
+  if (!bench.virtualization.available) {
+    return { niveau: 'bloquee', texte: 'Virtualisation matérielle absente : activez VT-x/AMD-V (ou KVM) d\'abord, sinon aucune version ne pourra tourner correctement.' };
+  }
+  if (top) return { niveau: 'capable', texte: `Machine capable : ${top.name} est recommandé. Les versions plus récentes sont aussi envisageables.` };
+  const possible = recs.find((r) => r.status === 'possible');
+  if (possible) return { niveau: 'modeste', texte: `Machine modeste : ${possible.name} est le meilleur compromis. Au-delà, ce sera lent.` };
+  return { niveau: 'insuffisante', texte: 'Ressources insuffisantes pour une expérience fluide : privilégiez Android 7.1/8.1 ou une machine plus puissante.' };
+}
+
+module.exports = { VERSIONS, ARM64_MIN_API, recommend, verdict };

@@ -1,0 +1,23 @@
+# DroidWeb — ignorer
+node_modules/
+dist/
+tools/dl/
+tools/node/
+tools/jdk/
+tools/sdk/
+tools/gradle/
+tools/pybin/
+tools/*.log
+tools/*.ok
+android-client/build/
+android-client/.gradle/
+android-client/local.properties
+android-client/droidweb.keystore
+android-client/app/build/
+*.log
+*.dl
+*.zip
+DroidWeb-1.0.0-kit.zip
+state.json
+apks/*.apk
+logs/

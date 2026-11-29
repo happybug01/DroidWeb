@@ -1,0 +1,216 @@
+'use strict';
+/* DroidWeb — logique de l'interface */
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const fmtGB = (n) => (n === null || n === undefined ? '?' : n.toFixed(1).replace('.', ',') + ' Go');
+const fmtSize = (b) => (b > 1e6 ? (b / 1e6).toFixed(1) + ' Mo' : (b / 1e3).toFixed(0) + ' Ko');
+
+// ---------- Navigation ----------
+$$('.nav').forEach((b) => b.addEventListener('click', () => {
+  $$('.nav').forEach((x) => x.classList.remove('active'));
+  $$('.page').forEach((x) => x.classList.remove('active'));
+  b.classList.add('active');
+  $('#page-' + b.dataset.page).classList.add('active');
+  if (b.dataset.page === 'emulator') refreshEmu();
+  if (b.dataset.page === 'apks') { refreshApks(); refreshApps(); }
+}));
+
+// ---------- Logs ----------
+function appendLog(el, msg) {
+  el.textContent += msg + '\n';
+  el.scrollTop = el.scrollHeight;
+}
+window.droid.onLog(({ msg }) => {
+  appendLog($('#install-log'), msg);
+  appendLog($('#emu-log'), msg);
+});
+window.droid.onProgress(({ pct, msg }) => {
+  $('#install-progress-wrap').classList.remove('hidden');
+  if (typeof pct === 'number') $('#install-progress').style.width = pct + '%';
+  if (msg) $('#install-progress-msg').textContent = msg;
+});
+
+// ---------- Tableau de bord ----------
+const STATUS_LABEL = {
+  recommande: '✅ Recommandé',
+  possible: '⚠️ Possible mais lent',
+  deconseille: '❌ Trop gourmand',
+  indisponible: '🚫 Indisponible ici',
+};
+
+async function runBench() {
+  const { benchmark: b, recommandations, verdict: v } = await window.droid.benchmark();
+  $('#m-cpu').textContent = b.cpuModel;
+  $('#m-cpu-sub').textContent = b.cores + ' cœurs · ' + (b.arch === 'arm64' ? 'ARM64' : b.arch);
+  $('#m-bench').textContent = b.benchMs ? b.benchMs + ' ms' : 'n/d';
+  $('#m-ram').textContent = fmtGB(b.ramTotalGB);
+  $('#m-ram-sub').textContent = fmtGB(b.ramFreeGB) + ' libres';
+  $('#m-disk').textContent = fmtGB(b.diskFreeGB);
+  $('#m-virt').textContent = b.virtualization.available ? '✔ Disponible' : '✘ Indisponible';
+  $('#m-virt-sub').textContent = b.virtualization.detail;
+  $('#m-os').textContent = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[b.platform] + ' ' + b.osRelease;
+  $('#m-os-sub').textContent = b.hostname;
+
+  const vd = $('#verdict');
+  vd.className = 'verdict show ' + v.niveau;
+  vd.innerHTML = '<b>Verdict :</b> ' + v.texte;
+
+  const list = $('#reco-list');
+  list.innerHTML = '';
+  for (const r of recommandations) {
+    const div = document.createElement('div');
+    div.className = 'reco ' + r.status;
+    div.innerHTML = `<span class="badge">${STATUS_LABEL[r.status]}</span>
+      <div><div class="r-name">${r.name} <span class="hint" style="display:inline">API ${r.api} · image ${r.imageArch}</span></div>
+      <div class="r-reasons">${r.reasons.join(' · ')}</div></div>`;
+    list.appendChild(div);
+  }
+
+  // Remplit le sélecteur d'installation (recommandé d'abord)
+  const sel = $('#sel-api');
+  sel.innerHTML = '';
+  const ordered = [...recommandations].sort((a, b2) =>
+    ({ recommande: 0, possible: 1, deconseille: 2, indisponible: 3 }[a.status] - { recommande: 0, possible: 1, deconseille: 2, indisponible: 3 }[b2.status]) || b2.api - a.api);
+  for (const r of ordered) {
+    const o = document.createElement('option');
+    o.value = JSON.stringify({ api: r.api, imageArch: r.imageArch });
+    o.textContent = `${r.name} — ${STATUS_LABEL[r.status]}`;
+    o.disabled = r.status === 'indisponible';
+    sel.appendChild(o);
+  }
+  const updateInfo = () => {
+    const r = ordered[sel.selectedIndex];
+    $('#sel-api-info').textContent = r ? r.reasons.join(' · ') : '';
+  };
+  sel.onchange = updateInfo;
+  updateInfo();
+}
+$('#btn-rebench').addEventListener('click', runBench);
+
+// ---------- Installation ----------
+$('#btn-install').addEventListener('click', async () => {
+  const sel = JSON.parse($('#sel-api').value);
+  const imageType = document.querySelector('input[name="imgtype"]:checked').value;
+  const ramMB = parseInt($('#sel-ram').value, 10);
+  const alternatives = [];
+  if ($('#alt-fdroid').checked) alternatives.push('fdroid');
+  if ($('#alt-aurora').checked) alternatives.push('aurora');
+  $('#btn-install').disabled = true;
+  $('#install-log').textContent = '';
+  try {
+    await window.droid.install({ api: sel.api, imageType, imageArch: sel.imageArch, ramMB, alternatives });
+    alert('✅ Installation terminée ! Rendez-vous dans l\'onglet « Émulateur » pour démarrer Android.');
+  } catch (e) {
+    appendLog($('#install-log'), '❌ ERREUR : ' + e.message);
+  } finally {
+    $('#btn-install').disabled = false;
+  }
+});
+
+// ---------- Émulateur ----------
+async function refreshEmu() {
+  const s = await window.droid.emuStatus();
+  $('#status-pill').textContent = s.emulatorRunning ? 'Émulateur en marche' : 'Émulateur arrêté';
+  $('#status-pill').className = 'pill ' + (s.emulatorRunning ? 'pill-on' : 'pill-off');
+  $('#emu-state').textContent = s.emulatorRunning
+    ? (s.serverRunning ? '🟢 Android + interface web en marche (port ' + s.port + ')' : '🟡 Android démarre, interface web en cours…')
+    : '🔴 Android arrêté';
+  $('#emu-avd').textContent = s.avd ? `Appareil installé : ${s.avd} (Android API ${s.api}, image ${s.imageType})` : 'Aucun appareil installé pour le moment.';
+  $('#qr-card').classList.toggle('hidden', !s.serverRunning);
+}
+$('#btn-start').addEventListener('click', async () => {
+  $('#btn-start').disabled = true;
+  $('#emu-log').textContent = '';
+  try {
+    await window.droid.emuStart();
+    const info = await window.droid.openWelcome();
+    $('#server-url').textContent = info.url;
+    $('#qr-img').src = info.qrData;
+    $('#qr-card').classList.remove('hidden');
+  } catch (e) { appendLog($('#emu-log'), '❌ ' + e.message); }
+  await refreshEmu();
+  $('#btn-start').disabled = false;
+});
+$('#btn-stop').addEventListener('click', async () => { await window.droid.emuStop(); await refreshEmu(); });
+$('#btn-open-browser').addEventListener('click', () => window.droid.openBrowser());
+$('#btn-open-welcome').addEventListener('click', async () => {
+  const info = await window.droid.openWelcome();
+  $('#server-url').textContent = info.url;
+  $('#qr-img').src = info.qrData;
+  $('#qr-card').classList.remove('hidden');
+});
+$('#server-url').addEventListener('click', (e) => { navigator.clipboard.writeText(e.target.textContent); });
+
+// ---------- APK ----------
+async function refreshApks() {
+  const list = await window.droid.apkList();
+  const el = $('#apk-list');
+  el.innerHTML = '';
+  if (!list.length) { el.innerHTML = '<div class="hint">Aucun APK déposé pour le moment.</div>'; return; }
+  for (const a of list) {
+    const div = document.createElement('div');
+    div.className = 'apk-item';
+    div.innerHTML = `<span class="a-name">📦 ${a.name}</span><span class="a-size">${fmtSize(a.size)}</span>`;
+    const bInstall = document.createElement('button');
+    bInstall.className = 'mini launch'; bInstall.textContent = 'Installer';
+    bInstall.onclick = async () => { bInstall.disabled = true; const ok = await window.droid.apkInstallOne(a.name); bInstall.textContent = ok ? '✔ Installé' : '✘ Échec'; };
+    const bDel = document.createElement('button');
+    bDel.className = 'mini un'; bDel.textContent = 'Supprimer';
+    bDel.onclick = async () => { await window.droid.apkRemove(a.name); refreshApks(); };
+    div.appendChild(bInstall); div.appendChild(bDel);
+    el.appendChild(div);
+  }
+}
+async function refreshApps() {
+  const el = $('#apps-list');
+  el.innerHTML = '<div class="hint">Chargement…</div>';
+  try {
+    const apps = await window.droid.appsList();
+    el.innerHTML = '';
+    if (!apps.length) { el.innerHTML = '<div class="hint">Émulateur arrêté ou aucune app tierce installée.</div>'; return; }
+    for (const a of apps) {
+      const div = document.createElement('div');
+      div.className = 'apk-item';
+      div.innerHTML = `<span class="a-name">🤖 ${a.label}<br><span class="a-size">${a.package}</span></span>`;
+      const bL = document.createElement('button');
+      bL.className = 'mini launch'; bL.textContent = 'Lancer';
+      bL.onclick = () => window.droid.appsLaunch(a.package);
+      const bU = document.createElement('button');
+      bU.className = 'mini un'; bU.textContent = 'Désinstaller';
+      bU.onclick = async () => { await window.droid.appsUninstall(a.package); refreshApps(); };
+      div.appendChild(bL); div.appendChild(bU);
+      el.appendChild(div);
+    }
+  } catch (e) { el.innerHTML = '<div class="hint">⚠ ' + e.message + '</div>'; }
+}
+$('#btn-refresh-apps').addEventListener('click', refreshApps);
+$('#btn-pick').addEventListener('click', async () => { await window.droid.apkPick(); refreshApks(); });
+
+const dz = $('#dropzone');
+['dragover', 'dragenter'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('over'); }));
+['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('over'); }));
+dz.addEventListener('drop', async (e) => {
+  const files = [...(e.dataTransfer?.files || [])].filter((f) => f.name.toLowerCase().endsWith('.apk'));
+  if (files.length) {
+    await window.droid.apkAddPaths(files.map((f) => f.path));
+    refreshApks();
+  }
+});
+
+$('#btn-install-client').addEventListener('click', async () => {
+  $('#client-status').textContent = 'Installation…';
+  try {
+    const p = await window.droid.clientApkPath();
+    if (!p) { $('#client-status').textContent = '⚠ APK client non embarqué dans cette build.'; return; }
+    await window.droid.clientInstall(p);
+    $('#client-status').textContent = '✔ DroidWeb Client installé dans Android.';
+  } catch (e) { $('#client-status').textContent = '⚠ ' + e.message; }
+});
+
+// ---------- Aide / logs ----------
+$('#btn-logs-emu').addEventListener('click', async () => { $('#help-log').textContent = await window.droid.logsTail('emulator.err.log') || await window.droid.logsTail('emulator.log'); });
+$('#btn-logs-ws').addEventListener('click', async () => { $('#help-log').textContent = await window.droid.logsTail('ws.err.log') || await window.droid.logsTail('ws.log'); });
+
+// ---------- Init ----------
+runBench();
+refreshEmu();

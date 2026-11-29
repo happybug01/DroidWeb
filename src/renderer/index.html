@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DroidWeb</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="brand">
+      <div class="logo">🤖</div>
+      <div>
+        <div class="brand-name">DroidWeb</div>
+        <div class="brand-sub">Le vrai Android, chez vous</div>
+      </div>
+    </div>
+    <nav>
+      <button class="nav active" data-page="dashboard">📊 Tableau de bord</button>
+      <button class="nav" data-page="install">⬇️ Installer</button>
+      <button class="nav" data-page="emulator">▶️ Émulateur</button>
+      <button class="nav" data-page="apks">📦 Mes APK</button>
+      <button class="nav" data-page="help">❓ Aide</button>
+    </nav>
+    <div class="sidebar-foot">
+      <div id="status-pill" class="pill pill-off">Émulateur arrêté</div>
+    </div>
+  </aside>
+
+  <main id="content">
+    <!-- Tableau de bord -->
+    <section class="page active" id="page-dashboard">
+      <h1>Tableau de bord</h1>
+      <p class="lead">Diagnostic de cette machine et versions d'Android recommandées.</p>
+      <div class="bench-grid" id="bench-grid">
+        <div class="card metric"><div class="metric-label">Processeur</div><div class="metric-value" id="m-cpu">…</div><div class="metric-sub" id="m-cpu-sub"></div></div>
+        <div class="card metric"><div class="metric-label">Calcul CPU</div><div class="metric-value" id="m-bench">…</div><div class="metric-sub">30 M d'opérations</div></div>
+        <div class="card metric"><div class="metric-label">Mémoire vive</div><div class="metric-value" id="m-ram">…</div><div class="metric-sub" id="m-ram-sub"></div></div>
+        <div class="card metric"><div class="metric-label">Disque libre</div><div class="metric-value" id="m-disk">…</div><div class="metric-sub">~10 Go requis par image</div></div>
+        <div class="card metric"><div class="metric-label">Virtualisation</div><div class="metric-value" id="m-virt">…</div><div class="metric-sub" id="m-virt-sub"></div></div>
+        <div class="card metric"><div class="metric-label">Système</div><div class="metric-value" id="m-os">…</div><div class="metric-sub" id="m-os-sub"></div></div>
+      </div>
+      <div id="verdict" class="verdict"></div>
+      <h2>Versions d'Android</h2>
+      <div id="reco-list" class="reco-list"></div>
+      <button class="btn ghost" id="btn-rebench">🔁 Relancer le diagnostic</button>
+    </section>
+
+    <!-- Installer -->
+    <section class="page" id="page-install">
+      <h1>Installer Android</h1>
+      <p class="lead">Tout se télécharge automatiquement (~4 Go au premier lancement).</p>
+      <div class="card">
+        <h3>1 · Version d'Android</h3>
+        <select id="sel-api"></select>
+        <div id="sel-api-info" class="hint"></div>
+      </div>
+      <div class="card">
+        <h3>2 · Services Google</h3>
+        <label class="radio"><input type="radio" name="imgtype" value="google_apis_playstore" checked>
+          <span><b>Avec Google</b> (Google APIs + Play Store) — pratique, mais compte Google requis pour le store.</span></label>
+        <label class="radio"><input type="radio" name="imgtype" value="google_apis">
+          <span><b>Google APIs seules</b> — services Google présents, sans Play Store.</span></label>
+        <label class="radio"><input type="radio" name="imgtype" value="default">
+          <span><b>Sans Google (AOSP)</b> — plus léger et privé. Des alternatives seront proposées ci-dessous.</span></label>
+      </div>
+      <div class="card">
+        <h3>3 · Alternatives préinstallées (facultatif)</h3>
+        <label class="check"><input type="checkbox" id="alt-fdroid" checked> <span><b>F-Droid</b> — catalogue d'apps libres, aucune inscription.</span></label>
+        <label class="check"><input type="checkbox" id="alt-aurora" checked> <span><b>Aurora Store</b> — accès au catalogue Play Store sans compte Google.</span></label>
+      </div>
+      <div class="card">
+        <h3>4 · Mémoire allouée à Android</h3>
+        <select id="sel-ram">
+          <option value="2048">2 Go (machine légère)</option>
+          <option value="3072" selected>3 Go (recommandé)</option>
+          <option value="4096">4 Go (machine confortable)</option>
+          <option value="6144">6 Go (machine très confortable)</option>
+        </select>
+      </div>
+      <button class="btn primary big" id="btn-install">⬇️ Lancer l'installation</button>
+      <div class="progress-wrap hidden" id="install-progress-wrap">
+        <div class="progress-bar"><div id="install-progress"></div></div>
+        <div id="install-progress-msg" class="hint"></div>
+      </div>
+      <pre class="log" id="install-log"></pre>
+    </section>
+
+    <!-- Émulateur -->
+    <section class="page" id="page-emulator">
+      <h1>Émulateur</h1>
+      <p class="lead">Démarrez le vrai Android, puis connectez-vous depuis n'importe quel appareil du même Wi-Fi.</p>
+      <div class="card row">
+        <div>
+          <div class="hint" id="emu-state">Vérification…</div>
+          <div class="hint" id="emu-avd"></div>
+        </div>
+        <div class="row-btns">
+          <button class="btn primary" id="btn-start">▶️ Démarrer</button>
+          <button class="btn danger" id="btn-stop">⏹ Arrêter</button>
+        </div>
+      </div>
+      <div class="card hidden" id="qr-card">
+        <h3>Se connecter depuis un téléphone / tablette</h3>
+        <div class="qr-flex">
+          <img id="qr-img" alt="QR code" width="220" height="220">
+          <div>
+            <div class="url-box" id="server-url"></div>
+            <p class="hint">Scannez le QR code avec l'appareil photo, ou tapez l'adresse dans le navigateur. L'application <b>DroidWeb Client</b> (onglet Mes APK) offre en plus le scan réseau et les tests de puissance.</p>
+            <button class="btn ghost" id="btn-open-browser">🌐 Ouvrir dans ce navigateur</button>
+            <button class="btn ghost" id="btn-open-welcome">📄 Ouvrir la page d'accueil</button>
+          </div>
+        </div>
+      </div>
+      <pre class="log" id="emu-log"></pre>
+    </section>
+
+    <!-- Mes APK -->
+    <section class="page" id="page-apks">
+      <h1>Mes APK</h1>
+      <p class="lead">Glissez-déposez des fichiers .apk ici : ils sont copiés dans <code>~/DroidWeb/apks</code> et installés dans Android dès que l'émulateur tourne.</p>
+      <div id="dropzone" class="dropzone">
+        <div class="dz-icon">📥</div>
+        <div>Glissez vos fichiers .apk ici<br>ou <button class="btn ghost" id="btn-pick">parcourir…</button></div>
+      </div>
+      <div class="card" id="client-card">
+        <h3>Application DroidWeb Client (téléphone)</h3>
+        <p class="hint">Installez cette application sur votre téléphone Android pour vous connecter en un appui, scanner le réseau et tester la puissance de l'appareil.</p>
+        <button class="btn primary" id="btn-install-client">📱 Installer sur l'Android émululé</button>
+        <span class="hint" id="client-status"></span>
+      </div>
+      <h2>APK déposés</h2>
+      <div id="apk-list" class="apk-list"></div>
+      <h2>Applications installées dans Android</h2>
+      <button class="btn ghost" id="btn-refresh-apps">🔁 Rafraîchir</button>
+      <div id="apps-list" class="apk-list"></div>
+    </section>
+
+    <!-- Aide -->
+    <section class="page" id="page-help">
+      <h1>Aide</h1>
+      <div class="card">
+        <h3>Comment ça marche ?</h3>
+        <p>Cette application installe l'émulateur Android officiel de Google (le <b>vrai système Android</b>, virtualisé) et <b>ws-scrcpy</b>, une interface web. Le flux vidéo est diffusé sur votre réseau local : un navigateur ou l'app DroidWeb Client suffisent pour voir et piloter Android.</p>
+      </div>
+      <div class="card">
+        <h3>Arrêter</h3>
+        <p>Onglet « Émulateur » → bouton <b>Arrêter</b>. Les données d'Android sont conservées.</p>
+      </div>
+      <div class="card">
+        <h3>Problèmes fréquents</h3>
+        <ul>
+          <li><b>Android ne démarre pas</b> : vérifiez la virtualisation (VT-x/AMD-V dans le BIOS, KVM sous Linux, Hyper-V sous Windows).</li>
+          <li><b>Le téléphone ne voit pas l'ordinateur</b> : même Wi-Fi requis ; pare-feu — autorisez l'app sur le réseau privé.</li>
+          <li><b>APK « non installé »</b> : dans Android, autorisez « sources inconnues » pour votre gestionnaire de fichiers.</li>
+          <li><b>Journaux</b> : <code>~/DroidWeb/logs/</code></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Journaux</h3>
+        <button class="btn ghost" id="btn-logs-emu">Journal émulateur</button>
+        <button class="btn ghost" id="btn-logs-ws">Journal serveur web</button>
+        <pre class="log" id="help-log"></pre>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
