@@ -39,6 +39,18 @@ nav { display: flex; flex-direction: column; gap: 6px; }
 .nav:hover { background: rgba(255, 255, 255, 0.08); }
 .nav.active { background: linear-gradient(90deg, var(--accent), #00695c); font-weight: 600; }
 .sidebar-foot { margin-top: auto; padding: 8px; }
+.update-box { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
+.update-ver { font-size: 12.5px; font-weight: 700; }
+.mini-btn { width: 100%; margin-top: 6px; padding: 7px 10px; font-size: 12px; }
+.update-banner {
+  position: fixed; left: 260px; right: 24px; bottom: 20px; z-index: 50;
+  display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
+  background: linear-gradient(90deg, rgba(0,105,92,.95), rgba(26,35,126,.95));
+  border: 1px solid rgba(139,195,74,.5); border-radius: 18px; padding: 16px 20px;
+  box-shadow: 0 12px 40px rgba(0,0,0,.5);
+}
+.update-banner .progress-bar { margin-top: 8px; max-width: 420px; }
+#up-progress { height: 100%; width: 0%; background: #8bc34a; transition: width .2s; }
 .pill { font-size: 12px; padding: 6px 12px; border-radius: 999px; display: inline-block; }
 .pill-on { background: rgba(139, 195, 74, 0.18); color: var(--green); border: 1px solid rgba(139, 195, 74, 0.4); }
 .pill-off { background: rgba(239, 83, 80, 0.12); color: #ef9a9a; border: 1px solid rgba(239, 83, 80, 0.35); }

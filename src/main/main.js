@@ -11,6 +11,7 @@ const { recommend, verdict } = require('./recommend');
 const installer = require('./installer');
 const emu = require('./emulatorControl');
 const apks = require('./apkManager');
+const updater = require('./updater');
 
 // ---- Mode CLI (tests sans GUI) ----
 if (process.argv.includes('--benchmark')) {
@@ -18,6 +19,20 @@ if (process.argv.includes('--benchmark')) {
     const bench = await runBenchmark();
     const recs = recommend(bench);
     console.log(JSON.stringify({ benchmark: bench, verdict: verdict(bench, recs), recommandations: recs }, null, 2));
+    process.exit(0);
+  })();
+  return;
+}
+if (process.argv.includes('--check-update')) {
+  // updater.js importe electron : en CLI pur, simule la vérif via l'API GitHub
+  (async () => {
+    const https = require('https');
+    const get = (url) => new Promise((res, rej) => https.get(url, { headers: { 'User-Agent': 'DroidWeb-Updater' } }, (r) => {
+      let d = ''; r.on('data', (c) => (d += c)); r.on('end', () => res(JSON.parse(d)));
+    }).on('error', rej));
+    const rel = await get('https://api.github.com/repos/happybug01/DroidWeb/releases/latest');
+    const pkg = require('../package.json');
+    console.log(JSON.stringify({ current: pkg.version, latest: rel.tag_name, assets: (rel.assets || []).map((a) => a.name) }, null, 2));
     process.exit(0);
   })();
   return;
@@ -53,6 +68,15 @@ function createWindow() {
 app.whenReady().then(() => {
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  // Vérification silencieuse des mises à jour 20 s après le lancement (app packagée seulement)
+  if (app.isPackaged) {
+    setTimeout(async () => {
+      try {
+        const info = await updater.check();
+        if (info.updateAvailable) send('update:available', info);
+      } catch (e) { /* pas de réseau : on ignore */ }
+    }, 20000);
+  }
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 
@@ -128,6 +152,17 @@ ipcMain.handle('client:apkPath', () => {
 ipcMain.handle('client:install', async (ev, apkPath) => { await apks.installClientApk(apkPath); return true; });
 
 ipcMain.handle('shell:openPath', (ev, p) => shell.openPath(p));
+
+// ---------- Mise à jour intégrée ----------
+ipcMain.handle('update:check', () => updater.check());
+ipcMain.handle('update:install', async (ev, info) => {
+  const res = await updater.downloadAndApply(info, ({ done, total }) => send('update:progress', { done, total, name: info.asset.name }));
+  if (res.ok) {
+    send('update:ready', res);
+    setTimeout(() => app.quit(), 1500); // le script détaché remplace le binaire pendant la fermeture
+  }
+  return res;
+});
 ipcMain.handle('logs:tail', (ev, name) => {
   try {
     const f = path.join(P.logs, name);

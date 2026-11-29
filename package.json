@@ -1,6 +1,6 @@
 {
   "name": "droidweb",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "DroidWeb — le vrai Android sur votre ordinateur, piloté depuis téléphone, tablette ou navigateur",
   "main": "src/main/main.js",
   "license": "MIT",
@@ -16,6 +16,9 @@
     "appId": "com.droidweb.app",
     "productName": "DroidWeb",
     "copyright": "DroidWeb — projet personnel",
+    "publish": [
+      { "provider": "github", "owner": "happybug01", "repo": "DroidWeb" }
+    ],
     "files": [
       "src/**/*",
       "assets/**/*",

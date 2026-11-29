@@ -211,6 +211,56 @@ $('#btn-install-client').addEventListener('click', async () => {
 $('#btn-logs-emu').addEventListener('click', async () => { $('#help-log').textContent = await window.droid.logsTail('emulator.err.log') || await window.droid.logsTail('emulator.log'); });
 $('#btn-logs-ws').addEventListener('click', async () => { $('#help-log').textContent = await window.droid.logsTail('ws.err.log') || await window.droid.logsTail('ws.log'); });
 
+// ---------- Mise à jour intégrée ----------
+let pendingUpdate = null;
+async function checkUpdate(silent) {
+  try {
+    const info = await window.droid.updateCheck();
+    $('#app-version').textContent = info.current;
+    if (info.updateAvailable) {
+      pendingUpdate = info;
+      $('#update-status').textContent = `Mise à jour : ${info.latest} disponible 🎉`;
+      $('#up-latest').textContent = info.latest;
+      $('#up-notes').textContent = (info.notes || '').slice(0, 300);
+      $('#up-asset').textContent = info.asset ? `Fichier : ${info.asset.name} (${(info.asset.size / 1e6).toFixed(0)} Mo) — remplacée automatiquement à la fermeture.` : '';
+      $('#update-banner').classList.remove('hidden');
+      if (silent) appendLog($('#emu-log'), `🎉 Mise à jour ${info.latest} disponible.`);
+    } else {
+      $('#update-status').textContent = 'Mise à jour : à jour ✔';
+    }
+  } catch (e) {
+    $('#update-status').textContent = 'Mise à jour : vérif. impossible (hors ligne ?)';
+  }
+}
+$('#btn-check-update').addEventListener('click', () => checkUpdate(false));
+$('#btn-dismiss-update').addEventListener('click', () => $('#update-banner').classList.add('hidden'));
+$('#btn-install-update').addEventListener('click', async () => {
+  if (!pendingUpdate) return;
+  $('#btn-install-update').disabled = true;
+  $('#btn-install-update').textContent = '⬇️ Téléchargement…';
+  $('#up-progress-wrap').classList.remove('hidden');
+  try {
+    const res = await window.droid.updateInstall(pendingUpdate);
+    if (res.ok) {
+      $('#btn-install-update').textContent = '✅ Redémarrage…';
+      $('#up-asset').textContent = 'Mise à jour téléchargée — l\'application va se fermer, se remplacer, et se relancer.';
+    } else {
+      $('#btn-install-update').disabled = false;
+      $('#btn-install-update').textContent = '⬇️ Télécharger et installer';
+      $('#up-asset').textContent = '⚠ ' + (res.reason || 'Échec');
+    }
+  } catch (e) {
+    $('#btn-install-update').disabled = false;
+    $('#up-asset').textContent = '⚠ ' + e.message;
+  }
+});
+window.droid.onUpdateAvailable((info) => { pendingUpdate = info; checkUpdate(true); });
+window.droid.onUpdateProgress(({ done, total }) => {
+  if (total) $('#up-progress').style.width = Math.min(100, (done / total) * 100).toFixed(1) + '%';
+});
+window.droid.onUpdateReady(() => { $('#btn-install-update').textContent = '✅ Redémarrage…'; });
+
 // ---------- Init ----------
 runBench();
 refreshEmu();
+checkUpdate(true);

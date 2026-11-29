@@ -25,6 +25,23 @@
     </nav>
     <div class="sidebar-foot">
       <div id="status-pill" class="pill pill-off">Émulateur arrêté</div>
+      <div class="update-box">
+        <div class="update-ver">DroidWeb <span id="app-version">…</span></div>
+        <div id="update-status" class="hint">Mise à jour : vérification…</div>
+        <button class="btn ghost mini-btn" id="btn-check-update">🔄 Rechercher une mise à jour</button>
+      </div>
+    </div>
+    <div id="update-banner" class="update-banner hidden">
+      <div>
+        <b>🎉 Nouvelle version <span id="up-latest"></span> disponible !</b>
+        <div class="hint" id="up-notes"></div>
+        <div class="hint" id="up-asset"></div>
+        <div class="progress-bar hidden" id="up-progress-wrap"><div id="up-progress"></div></div>
+      </div>
+      <div class="row-btns">
+        <button class="btn primary" id="btn-install-update">⬇️ Télécharger et installer</button>
+        <button class="btn ghost" id="btn-dismiss-update">Plus tard</button>
+      </div>
     </div>
   </aside>
 

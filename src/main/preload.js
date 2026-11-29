@@ -24,4 +24,9 @@ contextBridge.exposeInMainWorld('droid', {
   logsTail: (n) => ipcRenderer.invoke('logs:tail', n),
   onLog: (cb) => ipcRenderer.on('log', (e, d) => cb(d)),
   onProgress: (cb) => ipcRenderer.on('progress', (e, d) => cb(d)),
+  updateCheck: () => ipcRenderer.invoke('update:check'),
+  updateInstall: (info) => ipcRenderer.invoke('update:install', info),
+  onUpdateAvailable: (cb) => ipcRenderer.on('update:available', (e, d) => cb(d)),
+  onUpdateProgress: (cb) => ipcRenderer.on('update:progress', (e, d) => cb(d)),
+  onUpdateReady: (cb) => ipcRenderer.on('update:ready', (e, d) => cb(d)),
 });
