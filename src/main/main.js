@@ -31,7 +31,7 @@ if (process.argv.includes('--check-update')) {
       let d = ''; r.on('data', (c) => (d += c)); r.on('end', () => res(JSON.parse(d)));
     }).on('error', rej));
     const rel = await get('https://api.github.com/repos/happybug01/DroidWeb/releases/latest');
-    const pkg = require('../package.json');
+    const pkg = require('../../package.json');
     console.log(JSON.stringify({ current: pkg.version, latest: rel.tag_name, assets: (rel.assets || []).map((a) => a.name) }, null, 2));
     process.exit(0);
   })();

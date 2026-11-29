@@ -63,13 +63,20 @@ print(json.dumps({"tag_name": v, "name": f"DroidWeb {v}", "draft": False, "prere
 PYEOF
 )
 
-REL=$(curl -sS -w '\n%{http_code}' -X POST -H "$AUTH" -H "Accept: application/vnd.github+json" "$API/releases" -d "$BODY")
-CODE=$(echo "$REL" | tail -1)
+REL=$(curl -sS -w '\n__HTTP__%{http_code}' -X POST -H "$AUTH" -H "Accept: application/vnd.github+json" "$API/releases" -d "$BODY")
+CODE="${REL##*$'\n'__HTTP__}"
+BODY_JSON="${REL%$'\n'__HTTP__*}"
 if [ "$CODE" != "201" ]; then
-  echo "❌ Création de la release a échoué (HTTP $CODE) : $(echo "$REL" | head -1 | head -c 200)" >&2
-  exit 1
+  if echo "$BODY_JSON" | grep -q "already_exists"; then
+    echo "ℹ La release $VERSION existe déjà, je la réutilise."
+    ID=$(curl -sf --retry 5 -H "$AUTH" "$API/releases/tags/$VERSION" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+  else
+    echo "❌ Création de la release a échoué (HTTP $CODE) : $(echo "$BODY_JSON" | head -c 200)" >&2
+    exit 1
+  fi
+else
+  ID=$(echo "$BODY_JSON" | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
 fi
-ID=$(echo "$REL" | head -1 | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
 echo "✔ Release $VERSION créée (id=$ID)"
 
 for pair in "${ASSETS[@]}"; do
