@@ -48,7 +48,7 @@ Les binaires (~2,9 Go) vont dans une **Release GitHub** (téléchargeable sur n'
 ```bash
 brew install gh && gh auth login
 ./scripts/publier.sh v1.0.0
-# → https://github.com/voiture2307/DroidWeb/releases/tag/v1.0.0
+# → https://github.com/happybug01/DroidWeb/releases/tag/v1.0.0
 ```
 
 ## 🧪 Test rapide du diagnostic sans interface

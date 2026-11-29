@@ -5,7 +5,7 @@
 set -euo pipefail
 VERSION="${1:-v1.0.0}"
 cd "$(dirname "$0")/.."
-REPO="voiture2307/DroidWeb"
+REPO="happybug01/DroidWeb"
 API="https://api.github.com/repos/$REPO"
 UP="https://uploads.github.com/repos/$REPO"
 
