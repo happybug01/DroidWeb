@@ -15,7 +15,7 @@ xcodebuild -project DroidWebClient.xcodeproj -scheme DroidWebClient \
   
   CODE_SIGN_IDENTITY="Apple Development" \
   CODE_SIGN_STYLE=Automatic \
-  DEVELOPMENT_TEAM="$TEAM"
+  DEVELOPMENT_TEAM="$TEAM" \
 
 echo "== Export .ipa =="
 cat > build/exportOptions.plist <<EOF

@@ -98,21 +98,22 @@ struct ConnectView: View {
     }
 
     func localIPv4() -> String? {
-        var addr = sockaddr_in()
-        guard getifaddrs(nil) == 0 else { return nil }
-        // énumération simple via Network framework n'existe pas ; on utilise getifaddrs
         var ifap: UnsafeMutablePointer<ifaddrs>? = nil
         guard getifaddrs(&ifap) == 0, let first = ifap else { return nil }
         defer { freeifaddrs(ifap) }
-        var ptr = first
+        var ptr: UnsafeMutablePointer<ifaddrs>? = first
         while let p = ptr {
-            let flags = Int32(p.pointee.ifa_flags)
-            if p.pointee.ifa_addr.pointee.sa_family == UInt8(AF_INET), (flags & UInt32(IFF_LOOPBACK)) == 0, (flags & UInt32(IFF_UP)) != 0 {
-                var a = p.pointee.ifa_addr.pointee
-                withUnsafePointer(to: &a) { ptr in
-                    let s = String(cString: inet_ntoa(ptr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.sin_addr }))
-                    if s != "127.0.0.1" { return s }
+            let addr = p.pointee.ifa_addr
+            let flags = p.pointee.ifa_flags
+            if let a = addr, a.pointee.sa_family == UInt8(AF_INET),
+               (flags & UInt32(IFF_LOOPBACK)) == 0, (flags & UInt32(IFF_UP)) != 0 {
+                var sin = a.pointee
+                let s = withUnsafePointer(to: &sin) { ptr in
+                    ptr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { p in
+                        String(cString: inet_ntoa(p.pointee.sin_addr))
+                    }
                 }
+                if s != "127.0.0.1" { return s }
             }
             ptr = p.pointee.ifa_next
         }
@@ -250,7 +251,6 @@ struct GitHubRelease: Decodable {
     var ipa: Asset? { assets.first { $0.name == "DroidWeb-Client.ipa" } }
 }
 
-@MainActor
 final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
     var onProgress: ((Double) -> Void)?
     var onDone: ((URL) -> Void)?
@@ -321,7 +321,7 @@ struct UpdateView: View {
             .padding()
             .navigationTitle("Mise à jour")
             .sheet(isPresented: $showHelp) {
-                UpdateHelpView().presentationDetents([.medium, .large])
+                UpdateHelpView()
             }
         }
     }

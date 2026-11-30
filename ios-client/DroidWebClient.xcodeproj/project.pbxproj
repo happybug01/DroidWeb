@@ -7,17 +7,17 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		AA00000000000000000000B1 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A1; };
+		AA00000000000000000000B1 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A1 /* App.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		AA00000000000000000000C1 /* DroidWebClient.app */ = {isa = PBXFileReference; explicitPath = DroidWebClient.app; includeInIndex = 0; path = DroidWebClient.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA00000000000000000000A1 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		AA00000000000000000000A2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AA00000000000000000000C1 /* DroidWebClient.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DroidWebClient.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		AA00000000000000000000D1 = {
+		AA00000000000000000000D1 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -30,30 +30,38 @@
 		AA00000000000000000000A0 = {
 			isa = PBXGroup;
 			children = (
-				AA00000000000000000000A3,
-				AA00000000000000000000A1,
-				AA00000000000000000000A2,
+				AA00000000000000000000A4 /* DroidWebClient */,
+				AA00000000000000000000A3 /* Products */,
 			);
 			sourceTree = "<group>";
 		};
-		AA00000000000000000000A3 = {
+		AA00000000000000000000A3 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				AA00000000000000000000C1,
+				AA00000000000000000000C1 /* DroidWebClient.app */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		AA00000000000000000000A4 /* DroidWebClient */ = {
+			isa = PBXGroup;
+			children = (
+				AA00000000000000000000A1 /* App.swift */,
+				AA00000000000000000000A2 /* Info.plist */,
+			);
+			path = DroidWebClient;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		AA00000000000000000000E1 = {
+		AA00000000000000000000E1 /* DroidWebClient */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = AA00000000000000000000E3;
+			buildConfigurationList = AA00000000000000000000E3 /* Build configuration list for PBXNativeTarget "DroidWebClient" */;
 			buildPhases = (
-				AA00000000000000000000F1,
-				AA00000000000000000000D1,
-				AA00000000000000000000F2,
+				AA00000000000000000000F1 /* Sources */,
+				AA00000000000000000000D1 /* Frameworks */,
+				AA00000000000000000000F2 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -61,19 +69,19 @@
 			);
 			name = DroidWebClient;
 			productName = DroidWebClient;
-			productReference = AA00000000000000000000C1;
+			productReference = AA00000000000000000000C1 /* DroidWebClient.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		AA00000000000000000000A01 = {
+		AA00000000000000000000A01 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				LastSwiftUpdateCheck = 1600;
 				LastUpgradeCheck = 1600;
 			};
-			buildConfigurationList = AA00000000000000000000A02;
+			buildConfigurationList = AA00000000000000000000A02 /* Build configuration list for PBXProject "DroidWebClient" */;
 			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -82,17 +90,17 @@
 				Base,
 			);
 			mainGroup = AA00000000000000000000A0;
-			productRefGroup = AA00000000000000000000A3;
+			productRefGroup = AA00000000000000000000A3 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				AA00000000000000000000E1,
+				AA00000000000000000000E1 /* DroidWebClient */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		AA00000000000000000000F2 = {
+		AA00000000000000000000F2 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -102,66 +110,17 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		AA00000000000000000000F1 = {
+		AA00000000000000000000F1 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				AA00000000000000000000B1,
+				AA00000000000000000000B1 /* App.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
-		AA00000000000000000000E4 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
-				CODE_SIGN_IDENTITY = "Apple Development";
-				DEVELOPMENT_TEAM = HJ57NW98BP;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = DroidWebClient/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.droidweb.client;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Debug;
-		};
-		AA00000000000000000000E5 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
-				CODE_SIGN_IDENTITY = "Apple Development";
-				DEVELOPMENT_TEAM = HJ57NW98BP;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = DroidWebClient/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.droidweb.client;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_OPTIMIZATION_LEVEL = "-O";
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				VALIDATE_PRODUCT = YES;
-			};
-			name = Release;
-		};
 		AA00000000000000000000A03 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -185,28 +144,77 @@
 			};
 			name = Release;
 		};
+		AA00000000000000000000E4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 42T9B5HZQP;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = DroidWebClient/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.droidweb.client;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		AA00000000000000000000E5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 42T9B5HZQP;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = DroidWebClient/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.droidweb.client;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		AA00000000000000000000A02 = {
+		AA00000000000000000000A02 /* Build configuration list for PBXProject "DroidWebClient" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				AA00000000000000000000A03,
-				AA00000000000000000000A04,
+				AA00000000000000000000A03 /* Debug */,
+				AA00000000000000000000A04 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		AA00000000000000000000E3 = {
+		AA00000000000000000000E3 /* Build configuration list for PBXNativeTarget "DroidWebClient" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				AA00000000000000000000E4,
-				AA00000000000000000000E5,
+				AA00000000000000000000E4 /* Debug */,
+				AA00000000000000000000E5 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
 	};
-	rootObject = AA00000000000000000000A01;
+	rootObject = AA00000000000000000000A01 /* Project object */;
 }
