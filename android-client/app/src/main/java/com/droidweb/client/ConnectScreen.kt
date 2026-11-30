@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -201,6 +202,15 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit) {
                             onClick = onBench,
                             modifier = Modifier.weight(1f).height(46.dp)
                         ) { Text("⚡ Tester cet appareil") }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = { Updater.checkAndOffer(ctx, BuildConfig.VERSION_NAME) },
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) {
+                        Icon(Icons.Default.Update, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("🔄 Vérifier les mises à jour")
                     }
                     if (found.isNotEmpty()) {
                         Spacer(Modifier.height(14.dp))

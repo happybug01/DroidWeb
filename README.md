@@ -76,6 +76,24 @@ DroidWeb/
 
 Tout ce qui tourne ensuite vit **sur votre machine** (`~/DroidWeb/`) : images Android, AVD, APK déposés, journaux (`~/DroidWeb/logs/`).
 
+## 🔄 Mises à jour (optionnelles, jamais forcées)
+
+- **App bureau (v1.1.0+)** : bouton 🔄 dans la barre latérale + vérification auto 20 s après le lancement. L'app télécharge uniquement le binaire de sa plateforme depuis la dernière release GitHub, se remplace à la fermeture et se relance.
+- **Android (APK)** : bouton « 🔄 Vérifier les mises à jour » → télécharge le nouvel APK et ouvre l'installateur.
+- **iOS (IPA)** : bouton « 🔄 Vérifier les mises à jour » → ouvre la page de la release (iOS interdit l'auto-installation d'un .ipa ; réinstallez via Xcode/Finder).
+- **macOS non signé** : l'app est signée « ad-hoc » à la compilation. Si Gatekeeper bloque quand même (fichier téléchargé avec l'attribut de quarantaine), lancez `scripts/debloquer.command` (ou `xattr -dr com.apple.quarantine DroidWeb.app`).
+
+## 📱 Client iOS
+
+Projet Swift dans `ios-client/` (même fonctions que l'APK : connexion, scan réseau, WebView).
+Build du `.ipa` (compte Apple **gratuit** OK — signature development, 7 jours / 3 appareils) :
+
+```bash
+# 1. une fois : ouvrir Xcode > Settings > Accounts, ajouter l'Apple ID (voituretrains@icloud.com)
+# 2. une fois : sudo xcodebuild -license accept
+cd ios-client && ./build-ipa.sh   # → ../DroidWeb-Client.ipa
+```
+
 ## ⚠️ Limites honnêtes
 
 - Premier lancement : ~4 Go téléchargés, 10–30 min. Ensuite, démarrage en ~30 s.

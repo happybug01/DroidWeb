@@ -29,13 +29,14 @@ ASSETS=(
   "dist/DroidWeb-$V.AppImage|DroidWeb-$V-linux-x64.AppImage"
   "dist/DroidWeb-$V-arm64.AppImage|DroidWeb-$V-linux-arm64.AppImage"
   "assets/client/DroidWeb-Client.apk|DroidWeb-Client.apk"
+  "?ios-client/DroidWeb-Client.ipa|DroidWeb-Client.ipa"
 )
 
 ASSETS_JSON=$(curl -sf --retry 5 --retry-all-errors --retry-delay 5 -H "$AUTH" "$API/releases/$ID/assets?per_page=100")
 
 for pair in "${ASSETS[@]}"; do
   f="${pair%%|*}"; name="${pair##*|}"
-  [ -f "$f" ] || { echo "❌ Manquant : $f" >&2; exit 1; }
+  case "$f" in "?"*) [ -f "${f#?}" ] || continue; f="${f#?}";; *) [ -f "$f" ] || { echo "❌ Manquant : $f" >&2; exit 1; };; esac
   enc=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))" "$name")
   lsize=$(stat -f %z "$f" 2>/dev/null || stat -c %s "$f")
 

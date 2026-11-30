@@ -19,6 +19,7 @@
     "publish": [
       { "provider": "github", "owner": "happybug01", "repo": "DroidWeb" }
     ],
+    "afterSign": "scripts/adHocSign.js",
     "files": [
       "src/**/*",
       "assets/**/*",
