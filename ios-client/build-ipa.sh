@@ -12,9 +12,10 @@ xcodebuild -project DroidWebClient.xcodeproj -scheme DroidWebClient \
   -destination 'generic/platform=iOS' \
   -archivePath build/DroidWebClient.xcarchive \
   archive -allowProvisioningUpdates \
-  DEVELOPMENT_TEAM="$TEAM" \
+  
   CODE_SIGN_IDENTITY="Apple Development" \
-  CODE_SIGN_STYLE=Automatic
+  CODE_SIGN_STYLE=Automatic \
+  DEVELOPMENT_TEAM="$TEAM"
 
 echo "== Export .ipa =="
 cat > build/exportOptions.plist <<EOF
@@ -22,7 +23,7 @@ cat > build/exportOptions.plist <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>method</key><string>development</string>
-  <key>teamID</key><string>$TEAM</string>
+  
   <key>signingStyle</key><string>automatic</string>
   <key>stripSwiftSymbols</key><true/>
   <key>destination</key><string>export</string>

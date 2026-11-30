@@ -21,3 +21,6 @@ DroidWeb-1.0.0-kit.zip
 state.json
 apks/*.apk
 logs/
+*.ipa
+*.mobileprovision
+ios-client/build/

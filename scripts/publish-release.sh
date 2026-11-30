@@ -31,7 +31,6 @@ ASSETS=(
   "dist/DroidWeb-$V.AppImage|DroidWeb-$V-linux-x64.AppImage"
   "dist/DroidWeb-$V-arm64.AppImage|DroidWeb-$V-linux-arm64.AppImage"
   "assets/client/DroidWeb-Client.apk|DroidWeb-Client.apk"
-  "?ios-client/DroidWeb-Client.ipa|DroidWeb-Client.ipa"
 )
 
 for pair in "${ASSETS[@]}"; do
