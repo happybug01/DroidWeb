@@ -80,6 +80,12 @@ function createWindow() {
     },
   });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  // applique le zoom mémorisé (grandes polices)
+  try {
+    const st = loadState();
+    const z = st.settings && st.settings.zoom;
+    if (z) setTimeout(() => { try { win.webContents.setZoomFactor(z); } catch {} }, 800);
+  } catch {}
 }
 
 app.whenReady().then(() => {
@@ -197,6 +203,14 @@ ipcMain.handle('settings:save', (ev, patch) => {
   return settings;
 });
 ipcMain.handle('ui:page', (ev, page) => { currentPage = page || 'dashboard'; });
+// Taille du texte de l'interface (accessibilité grandes polices) : zoom 0.8 – 2.0
+ipcMain.handle('ui:zoom', (ev, factor) => {
+  const f = Math.min(2.0, Math.max(0.8, Number(factor) || 1));
+  if (win && !win.isDestroyed()) win.webContents.setZoomFactor(f);
+  const st = loadState();
+  saveState({ settings: { ...(st.settings || {}), zoom: f } });
+  return f;
+});
 
 ipcMain.handle('portal:info', async () => {
   const { pairToken, certFingerprint } = require('./paths');

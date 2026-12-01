@@ -227,6 +227,13 @@
         <p class="hint">Ces réglages deviennent le <b>défaut du portail web</b> (port 8001) ; chaque navigateur/appareil peut ensuite les changer localement (mémorisés sur l'appareil). « Haute qualité » = plus de latence ; « Faible latence » = image réduite + réactive (utile pour jouer).</p>
       </div>
       <div class="card">
+        <h3>🔍 Taille du texte de l'interface</h3>
+        <p class="hint">Pour les grandes polices système (accessibilité) : agrandissez le texte de toute l'interface DroidWeb.</p>
+        <div class="sliders">
+          <div><label>Zoom de l'interface : <span class="val" id="qv-zoom">100</span> %</label><input type="range" id="qvZoom" min="80" max="200" step="5" value="100"></div>
+        </div>
+      </div>
+      <div class="card">
         <h3>🔊 Audio</h3>
         <label class="check"><input type="checkbox" id="set-audio" checked> <span><b>Son de l'Android aussi sur cet ordinateur</b> (haut-parleurs / casque du Mac/PC — appliqué au prochain démarrage de l'émulateur).</span></label>
         <label class="check"><input type="checkbox" id="set-audio-phone"> <span><b>Envoyer le son de l'Android sur le téléphone / navigateur</b> (portail :8001) — le son sort alors sur l'appareil qui regarde, casque Bluetooth inclus. Nécessite BlackHole sur Mac.</span></label>

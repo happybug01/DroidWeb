@@ -58,6 +58,8 @@ fun PlayerScreen(url: String, onExit: () -> Unit) {
     val webView = remember {
         WebView(ctx).apply {
             settings.javaScriptEnabled = true
+            // Accessibilité : suit la taille de police système (Réglages > Affichage > Taille de police)
+            try { settings.textZoom = (ctx.resources.configuration.fontScale * 100).toInt().coerceIn(50, 300) } catch (_: Exception) {}
             settings.domStorageEnabled = true
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true

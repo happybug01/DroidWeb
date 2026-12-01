@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('droid', {
   audioStart: () => ipcRenderer.invoke('audio:start'),
   audioStop: () => ipcRenderer.invoke('audio:stop'),
   uiPage: (p) => ipcRenderer.invoke('ui:page', p),
+  uiZoom: (f) => ipcRenderer.invoke('ui:zoom', f),
   onClosing: (cb) => ipcRenderer.on('app:closing', () => cb()),
   onEmuAutoStarted: (cb) => ipcRenderer.on('emu:auto-started', (e, d) => cb(d)),
   apkList: () => ipcRenderer.invoke('apk:list'),

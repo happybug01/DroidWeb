@@ -305,6 +305,22 @@ $$('#q-presets .preset').forEach((b) => b.addEventListener('click', async () => 
     await saveSettings({ quality });
   });
 });
+// Zoom interface (grandes polices)
+(async () => {
+  try {
+    const s = await window.droid.settingsGet();
+    const z = Math.round((s.zoom || 1) * 100);
+    $('#qvZoom').value = z; $('#qv-zoom').textContent = z;
+    if (s.zoom && s.zoom !== 1) await window.droid.uiZoom(s.zoom);
+  } catch {}
+})();
+$('#qvZoom').addEventListener('input', async (e) => {
+  const pct = parseInt(e.target.value, 10);
+  $('#qv-zoom').textContent = pct;
+  await window.droid.uiZoom(pct / 100);
+  await saveSettings({ zoom: pct / 100 });
+});
+
 $('#set-audio').addEventListener('change', (e) => saveSettings({ emulatorAudio: e.target.checked }));
 $('#set-autoresume').addEventListener('change', (e) => saveSettings({ autoResume: e.target.checked }));
 

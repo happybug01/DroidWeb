@@ -166,7 +166,8 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: ()
                         onValueChange = { server = it; prefs.edit().putString("server", it).apply() },
                         label = { Text("Adresse du serveur (IP:port)") },
                         placeholder = { Text("ex. 192.168.1.20:8000") },
-                        singleLine = true,
+                        singleLine = false,
+                        maxLines = 3,
                         modifier = Modifier.fillMaxWidth(),
                         leadingIcon = { Icon(Icons.Default.Wifi, null) }
                     )
@@ -182,7 +183,7 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: ()
                                 onConnect("https://$portal/?q=$qpreset$t")
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
                         enabled = server.isNotBlank()
                     ) {
                         Icon(Icons.Default.QrCode, null)
@@ -207,7 +208,7 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: ()
                         Q_PRESETS.forEach { (key, label) ->
                             OutlinedButton(
                                 onClick = { qpreset = key; prefs.edit().putString("qpreset", key).apply() },
-                                modifier = Modifier.weight(1f).height(40.dp),
+                                modifier = Modifier.weight(1f).padding(vertical = 8.dp),
                                 shape = RoundedCornerShape(999.dp)
                             ) {
                                 Text(label, fontSize = 11.sp, color = if (qpreset == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
@@ -228,7 +229,7 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: ()
                                     scanning = false
                                 }
                             },
-                            modifier = Modifier.weight(1f).height(46.dp),
+                            modifier = Modifier.weight(1f).padding(vertical = 10.dp),
                             enabled = !scanning
                         ) {
                             if (scanning) {
@@ -243,7 +244,7 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: ()
                         }
                         OutlinedButton(
                             onClick = onBench,
-                            modifier = Modifier.weight(1f).height(46.dp)
+                            modifier = Modifier.weight(1f).padding(vertical = 10.dp)
                         ) { Text("⚡ Tester cet appareil") }
                     }
                     Spacer(Modifier.height(10.dp))
@@ -300,6 +301,7 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: ()
             Text(
                 "L'ordinateur et ce téléphone doivent être sur le même Wi-Fi.",
                 fontSize = 12.sp,
+                softWrap = true,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
             )
             Spacer(Modifier.height(6.dp))

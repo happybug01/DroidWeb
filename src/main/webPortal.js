@@ -136,44 +136,44 @@ function portalPage(host, devices, qrDataUrl, apkAvailable, defQuality, qParam, 
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DroidWeb — Portail</title>
 <style>
-:root{--bg:#0a0e1a;--card:rgba(255,255,255,.07);--line:rgba(255,255,255,.14);--txt:#fff;--dim:#ffffff88;--acc:#00897b;--acc2:#3d5afe}
+:root{--bg:#0a0e1a;--card:rgba(255,255,255,.07);--line:rgba(255,255,255,.14);--txt:#fff;--dim:#ffffff88;--acc:#00897b;--acc2:#3d5afe;font-size:100%}
 *{box-sizing:border-box}
-body{margin:0;font-family:-apple-system,system-ui,'Segoe UI',Roboto,sans-serif;color:var(--txt);
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font-family:-apple-system,system-ui,'Segoe UI',Roboto,sans-serif;color:var(--txt);font-size:1rem;line-height:1.5;
 background:radial-gradient(120% 100% at 15% 10%,#1a237e 0%,transparent 55%),radial-gradient(120% 120% at 90% 100%,#311b92 0%,transparent 60%),var(--bg);
-min-height:100vh;padding:24px}
-.wrap{max-width:680px;margin:0 auto}
-header{display:flex;align-items:center;gap:12px;margin-bottom:6px}
-.logo{font-size:38px}
-h1{margin:0;font-size:26px}
-.tag{color:var(--dim);font-size:13px;margin-bottom:22px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:22px;margin-bottom:18px;backdrop-filter:blur(8px)}
-h2{margin:0 0 12px;font-size:17px}
-.hint{color:var(--dim);font-size:13px;line-height:1.6}
-.mono{font-family:ui-monospace,monospace;font-size:12px}
-.grid{display:grid;grid-template-columns:auto 1fr;gap:18px;align-items:center}
-@media(max-width:560px){.grid{grid-template-columns:1fr;justify-items:center}}
-.qr{background:#fff;border-radius:16px;padding:10px;width:fit-content}
-.qr img{display:block;width:180px;height:180px}
-.url{font-family:ui-monospace,monospace;background:#0009;border-radius:10px;padding:10px 12px;word-break:break-all;font-size:15px;cursor:pointer;margin:8px 0}
-a.btn{display:inline-block;margin:6px 8px 0 0;padding:11px 20px;border-radius:999px;background:var(--acc);color:#fff;text-decoration:none;font-weight:600}
+min-height:100vh;padding:1.5rem;overflow-wrap:break-word}
+.wrap{max-width:42rem;margin:0 auto;width:100%}
+header{display:flex;align-items:center;gap:.75rem;margin-bottom:.4rem;flex-wrap:wrap}
+.logo{font-size:2.4rem}
+h1{margin:0;font-size:1.65rem}
+.tag{color:var(--dim);font-size:.85rem;margin-bottom:1.4rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:1.4rem;padding:1.4rem;margin-bottom:1.1rem;backdrop-filter:blur(8px)}
+h2{margin:0 0 .75rem;font-size:1.05rem}
+.hint{color:var(--dim);font-size:.8rem;line-height:1.6}
+.mono{font-family:ui-monospace,monospace;font-size:.75rem}
+.grid{display:grid;grid-template-columns:auto 1fr;gap:1.1rem;align-items:center}
+@media(max-width:35rem){.grid{grid-template-columns:1fr;justify-items:center}}
+.qr{background:#fff;border-radius:1rem;padding:.6rem;width:fit-content;max-width:100%}
+.qr img{display:block;width:min(11.25rem,45vw);height:auto}
+.url{font-family:ui-monospace,monospace;background:#0009;border-radius:.6rem;padding:.6rem .75rem;overflow-wrap:anywhere;font-size:.95rem;cursor:pointer;margin:.5rem 0}
+a.btn{display:inline-block;margin:.4rem .5rem 0 0;padding:.7rem 1.25rem;border-radius:999px;background:var(--acc);color:#fff;text-decoration:none;font-weight:600}
 a.btn.alt{background:var(--acc2)}
-.dev{display:flex;align-items:center;justify-content:space-between;gap:14px;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:10px}
-@media(max-width:560px){.dev{flex-direction:column;align-items:stretch;text-align:center}}
-.dev-name{font-weight:700;font-size:16px}
-.dev-sub{color:var(--dim);font-size:13px;margin-top:3px}
-.btn-open{display:inline-block;padding:11px 20px;border-radius:999px;background:var(--acc);color:#fff;text-decoration:none;font-weight:700;white-space:nowrap;border:0;font-size:15px;cursor:pointer}
+.dev{display:flex;align-items:center;justify-content:space-between;gap:.9rem;flex-wrap:wrap;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:1rem;padding:.9rem 1rem;margin-bottom:.6rem}
+.dev-name{font-weight:700;font-size:1rem}
+.dev-sub{color:var(--dim);font-size:.82rem;margin-top:.2rem;overflow-wrap:anywhere}
+.btn-open{display:inline-block;padding:.7rem 1.25rem;border-radius:999px;background:var(--acc);color:#fff;text-decoration:none;font-weight:700;white-space:normal;text-align:center;border:0;font-size:.95rem;cursor:pointer}
 .btn-open.alt{background:var(--acc2)}
-.empty{text-align:center;color:var(--dim);padding:18px 6px;line-height:1.8}
-.foot{color:#ffffff55;font-size:11px;text-align:center;margin-top:8px;line-height:1.7}
-.presets{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.preset{padding:9px 16px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--txt);cursor:pointer;font-size:13px}
+.empty{text-align:center;color:var(--dim);padding:1.1rem .4rem;line-height:1.8}
+.foot{color:#ffffff55;font-size:.7rem;text-align:center;margin-top:.5rem;line-height:1.7}
+.presets{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.75rem}
+.preset{padding:.55rem 1rem;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--txt);cursor:pointer;font-size:.85rem}
 .preset.on{background:var(--acc);border-color:var(--acc);font-weight:700}
-.sliders{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px}
-@media(max-width:560px){.sliders{grid-template-columns:1fr}}
-.sliders label{font-size:12px;color:var(--dim);display:block;margin-bottom:3px}
+.sliders{display:grid;grid-template-columns:1fr 1fr;gap:.6rem 1.1rem}
+@media(max-width:35rem){.sliders{grid-template-columns:1fr}}
+.sliders label{font-size:.78rem;color:var(--dim);display:block;margin-bottom:.2rem}
 .sliders input{width:100%}
 .sliders .val{color:#fff;font-weight:600}
-.note-audio{margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(255,193,7,.12);border:1px solid rgba(255,193,7,.35);font-size:12px;color:#ffe082;line-height:1.6}
+.note-audio{margin-top:.75rem;padding:.6rem .75rem;border-radius:.75rem;background:rgba(255,193,7,.12);border:1px solid rgba(255,193,7,.35);font-size:.78rem;color:#ffe082;line-height:1.6}
 </style></head>
 <body><div class="wrap">
 <header><div class="logo">🤖</div><div><h1>DroidWeb</h1><div class="tag">Le vrai Android de cet ordinateur, dans votre navigateur</div></div></header>
