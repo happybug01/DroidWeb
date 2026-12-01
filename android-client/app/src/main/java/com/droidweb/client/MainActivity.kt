@@ -12,11 +12,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +81,9 @@ fun App() {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        // Progression de la mise à jour (téléchargement : % + vitesse + ETA, puis installation : %)
+        val updProg by Updater.progress.collectAsState()
+        UpdateProgressDialog(updProg)
         when (val s = screen) {
             is Screen.Connect -> ConnectScreen(
                 onConnect = { url -> screen = Screen.Player(url) },
@@ -128,4 +136,57 @@ fun App() {
             }
         }
     }
+}
+
+@Composable
+fun UpdateProgressDialog(p: Updater.Progress?) {
+    if (p == null) return
+    val fini = p.phase == Updater.Phase.DONE || p.phase == Updater.Phase.ERROR
+    AlertDialog(
+        onDismissRequest = { if (fini) Updater.progress.value = null },
+        title = {
+            Text(
+                when (p.phase) {
+                    Updater.Phase.DOWNLOAD -> "⬇ Téléchargement de la mise à jour…"
+                    Updater.Phase.INSTALL -> "📦 Installation de la mise à jour…"
+                    Updater.Phase.DONE -> "✔ Mise à jour terminée"
+                    Updater.Phase.ERROR -> "❌ Mise à jour"
+                },
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column {
+                if (!fini) {
+                    LinearProgressIndicator(
+                        progress = { (p.percent.coerceIn(0, 100)) / 100f },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text("${p.percent} %", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        buildString {
+                            append(Updater.fmtBytes(p.downloaded))
+                            if (p.total > 0) append(" / ${Updater.fmtBytes(p.total)}")
+                        },
+                        fontSize = 14.sp
+                    )
+                    if (p.phase == Updater.Phase.DOWNLOAD) {
+                        Text("Vitesse : ${Updater.fmtSpeed(p.speedBps)}", fontSize = 14.sp)
+                        Text("Temps restant estimé : ~${Updater.fmtEta(p.etaSec)}", fontSize = 14.sp)
+                    }
+                    if (p.phase == Updater.Phase.INSTALL) {
+                        Text("Android finalise ensuite l'installation (validez « Installer »).", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                Text(p.message, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (fini) Updater.progress.value = null else Updater.cancelUpdate()
+            }) { Text(if (fini) "Fermer" else "Annuler") }
+        }
+    )
 }
