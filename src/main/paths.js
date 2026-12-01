@@ -18,6 +18,7 @@ const P = {
   welcome: path.join(ROOT, 'bienvenue.html'),
   avdHome: path.join(os.homedir(), '.android', 'avd'),
   port: 8000,
+  portalPort: 8001,
 };
 
 function ensureDirs() {

@@ -12,6 +12,7 @@ $$('.nav').forEach((b) => b.addEventListener('click', () => {
   b.classList.add('active');
   $('#page-' + b.dataset.page).classList.add('active');
   if (b.dataset.page === 'emulator') refreshEmu();
+  if (b.dataset.page === 'portal') refreshPortal();
   if (b.dataset.page === 'apks') { refreshApks(); refreshApps(); }
 }));
 
@@ -141,6 +142,48 @@ $('#btn-open-welcome').addEventListener('click', async () => {
 });
 $('#server-url').addEventListener('click', (e) => { navigator.clipboard.writeText(e.target.textContent); });
 
+// ---------- Portail navigateur ----------
+let portalInfoCache = null;
+async function refreshPortal() {
+  try {
+    const info = await window.droid.portalInfo();
+    portalInfoCache = info;
+    $('#portal-url').textContent = info.url;
+    $('#portal-local').textContent = info.localUrl;
+    if (info.qrData) $('#portal-qr').src = info.qrData;
+    const devs = await window.droid.portalDevices();
+    const el = $('#portal-devices');
+    el.innerHTML = '';
+    if (!devs.length) {
+      el.innerHTML = '<div class="hint">😴 Aucun Android actif — démarrez l\'émulateur dans l\'onglet « ▶️ Émulateur ».</div>';
+    } else {
+      for (const d of devs) {
+        const wsBase = `http://${info.ip || 'localhost'}:${8000}`;
+        const div = document.createElement('div');
+        div.className = 'apk-item';
+        div.innerHTML = `<span class="a-name">🤖 ${d.model}<br><span class="a-size">${d.android}${d.battery ? ' · 🔋 ' + d.battery : ''} · ${d.serial}</span></span>`;
+        const b = document.createElement('button');
+        b.className = 'mini launch';
+        b.textContent = '▶ Ouvrir';
+        b.onclick = () => window.open(`${wsBase}/#!/action=stream&udid=${encodeURIComponent(d.serial)}`, '_blank');
+        div.appendChild(b);
+        el.appendChild(div);
+      }
+    }
+  } catch (e) {
+    $('#portal-devices').innerHTML = '<div class="hint">⚠ ' + e.message + '</div>';
+  }
+}
+$('#btn-portal-open').addEventListener('click', () => window.droid.portalOpen());
+$('#btn-portal-copy').addEventListener('click', async () => {
+  const info = portalInfoCache || await window.droid.portalInfo();
+  navigator.clipboard.writeText(info.url);
+  $('#btn-portal-copy').textContent = '✔ Copié !';
+  setTimeout(() => { $('#btn-portal-copy').textContent = '📋 Copier le lien'; }, 1500);
+});
+$('#portal-url').addEventListener('click', (e) => { navigator.clipboard.writeText(e.target.textContent); });
+setInterval(() => { if ($('#page-portal').classList.contains('active')) refreshPortal(); }, 5000);
+
 // ---------- APK ----------
 async function refreshApks() {
   const list = await window.droid.apkList();
@@ -263,4 +306,5 @@ window.droid.onUpdateReady(() => { $('#btn-install-update').textContent = '✅ R
 // ---------- Init ----------
 runBench();
 refreshEmu();
+refreshPortal();
 checkUpdate(true);

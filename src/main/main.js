@@ -12,6 +12,13 @@ const installer = require('./installer');
 const emu = require('./emulatorControl');
 const apks = require('./apkManager');
 const updater = require('./updater');
+const webPortal = require('./webPortal');
+
+function resolveClientApk() {
+  const prod = path.join(process.resourcesPath, 'DroidWeb-Client.apk');
+  const dev = path.join(__dirname, '..', '..', 'assets', 'client', 'DroidWeb-Client.apk');
+  return fs.existsSync(prod) ? prod : (fs.existsSync(dev) ? dev : null);
+}
 
 // ---- Mode CLI (tests sans GUI) ----
 if (process.argv.includes('--benchmark')) {
@@ -67,6 +74,11 @@ function createWindow() {
 
 app.whenReady().then(() => {
   createWindow();
+  // Portail web (accès navigateur depuis le Wi-Fi) : démarré dès le lancement de l'app
+  try {
+    webPortal.setClientApkPath(resolveClientApk());
+    webPortal.start().then(() => log('🌐 Portail web disponible sur le port ' + P.portalPort));
+  } catch (e) { log('⚠ Portail web indisponible : ' + e.message); }
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   // Vérification silencieuse des mises à jour 20 s après le lancement (app packagée seulement)
   if (app.isPackaged) {
@@ -79,6 +91,7 @@ app.whenReady().then(() => {
   }
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('before-quit', () => { webPortal.stop(); });
 
 // ---------- IPC ----------
 ipcMain.handle('benchmark:run', async () => {
@@ -125,6 +138,19 @@ ipcMain.handle('emu:openBrowser', async () => {
   shell.openExternal(`http://${ip || 'localhost'}:${P.port}`);
 });
 
+// ---------- Portail web (accès navigateur) ----------
+ipcMain.handle('portal:info', async () => {
+  const ip = emu.lanIP();
+  const url = `http://${ip || 'localhost'}:${P.portalPort}/`;
+  const qrData = await QRCode.toDataURL(url, { margin: 1, width: 260 }).catch(() => null);
+  return { url, localUrl: `http://localhost:${P.portalPort}/`, port: P.portalPort, ip, qrData };
+});
+ipcMain.handle('portal:devices', () => webPortal.listDevices());
+ipcMain.handle('portal:open', async () => {
+  const ip = emu.lanIP();
+  shell.openExternal(`http://${ip || 'localhost'}:${P.portalPort}/`);
+});
+
 ipcMain.handle('apk:list', () => apks.listLocalApks());
 ipcMain.handle('apk:pick', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Choisir des APK', filters: [{ name: 'Applications Android', extensions: ['apk'] }], properties: ['openFile', 'multiSelections'] });
@@ -143,12 +169,7 @@ ipcMain.handle('apps:list', () => apks.listInstalledApps());
 ipcMain.handle('apps:launch', (ev, pkg) => apks.launchApp(pkg));
 ipcMain.handle('apps:uninstall', (ev, pkg) => apks.uninstallApp(pkg));
 
-ipcMain.handle('client:apkPath', () => {
-  // APK client embarqué dans l'app (extraResources) ou à côté des sources en dev
-  const prod = path.join(process.resourcesPath, 'DroidWeb-Client.apk');
-  const dev = path.join(__dirname, '..', '..', 'assets', 'client', 'DroidWeb-Client.apk');
-  return fs.existsSync(prod) ? prod : (fs.existsSync(dev) ? dev : null);
-});
+ipcMain.handle('client:apkPath', () => resolveClientApk());
 ipcMain.handle('client:install', async (ev, apkPath) => { await apks.installClientApk(apkPath); return true; });
 
 ipcMain.handle('shell:openPath', (ev, p) => shell.openPath(p));

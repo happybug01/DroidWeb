@@ -20,6 +20,7 @@
       <button class="nav active" data-page="dashboard">📊 Tableau de bord</button>
       <button class="nav" data-page="install">⬇️ Installer</button>
       <button class="nav" data-page="emulator">▶️ Émulateur</button>
+      <button class="nav" data-page="portal">🌐 Navigateur</button>
       <button class="nav" data-page="apks">📦 Mes APK</button>
       <button class="nav" data-page="help">❓ Aide</button>
     </nav>
@@ -131,6 +132,35 @@
         </div>
       </div>
       <pre class="log" id="emu-log"></pre>
+    </section>
+
+    <!-- Portail navigateur -->
+    <section class="page" id="page-portal">
+      <h1>Accéder à Android depuis un navigateur</h1>
+      <p class="lead">L'application ouvre un <b>portail web</b> sur cet ordinateur (port 8001). Depuis n'importe quel appareil du même Wi-Fi (téléphone, tablette, autre PC), ouvrez cette adresse dans un navigateur : vous y voyez les Android actifs et vous pouvez les piloter directement.</p>
+      <div class="card">
+        <h3>Adresse du portail</h3>
+        <div class="qr-flex">
+          <img id="portal-qr" width="200" height="200" alt="QR code du portail">
+          <div>
+            <div class="url-box" id="portal-url">…</div>
+            <p class="hint">Scannez le QR code avec l'appareil photo d'un téléphone ou tablette, ou cliquez sur l'adresse pour la copier. Sur cet ordinateur : <code id="portal-local"></code></p>
+            <div class="row-btns">
+              <button class="btn primary" id="btn-portal-open">🌐 Ouvrir dans ce navigateur</button>
+              <button class="btn ghost" id="btn-portal-copy">📋 Copier le lien</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>▶ Android actifs en ce moment <span class="hint" style="display:inline">(rafraîchi automatiquement)</span></h3>
+        <div id="portal-devices" class="apk-list"><div class="hint">Chargement…</div></div>
+      </div>
+      <div class="card">
+        <h3>📱 Application mobile DroidWeb Client</h3>
+        <p class="hint">Le portail (<code>http://…:8001</code>) propose le téléchargement de l'<b>APK DroidWeb Client</b> à installer sur un téléphone Android : connexion en un appui, scan du réseau, tests de puissance de l'appareil. Sur cet ordinateur, l'APK est aussi installable dans l'émulateur depuis l'onglet « Mes APK ».</p>
+        <p class="hint">⚠ Si un autre appareil ne voit pas cet ordinateur : même Wi-Fi requis, et autorisez « DroidWeb » dans le pare-feu quand le système le demande (macOS : Réglages → Pare-feu → « Autoriser les connexions entrantes »).</p>
+      </div>
     </section>
 
     <!-- Mes APK -->
