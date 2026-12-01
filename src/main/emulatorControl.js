@@ -18,6 +18,32 @@ async function adb(args, timeout = 20000) {
   return r.out;
 }
 
+function listAvds() {
+  const out = [];
+  try {
+    for (const f of fs.readdirSync(P.avdHome)) {
+      if (!f.endsWith('.ini')) continue;
+      const name = f.slice(0, -4);
+      let api = null, imageType = null, arch = null;
+      try {
+        const cfg = fs.readFileSync(path.join(P.avdHome, name + '.avd', 'config.ini'), 'utf8');
+        const m = cfg.match(/image\.sysdir\.1=system-images\/android-(\d+)\/([^/]+)\/([^/]+)/);
+        if (m) { api = parseInt(m[1], 10); imageType = m[2]; arch = m[3]; }
+      } catch {}
+      out.push({ name, api, imageType, arch });
+    }
+  } catch {}
+  out.sort((a, b) => (b.api || 0) - (a.api || 0));
+  return out;
+}
+
+function selectedAvd() {
+  const st = loadState();
+  const avds = listAvds();
+  if (st.selectedAvd && avds.some((a) => a.name === st.selectedAvd)) return st.selectedAvd;
+  return st.avd || (avds[0] && avds[0].name) || null;
+}
+
 async function status() {
   const st = loadState();
   let devices = '';
@@ -29,7 +55,9 @@ async function status() {
     s.on('error', () => resolve(false));
     setTimeout(() => { s.destroy(); resolve(false); }, 1500);
   });
-  return { installed: !!st.avd, avd: st.avd || null, api: st.api || null, imageType: st.imageType || null, emulatorRunning: emuRunning, serverRunning: portOpen, port: P.port };
+  const avd = selectedAvd();
+  const avds = listAvds();
+  return { installed: !!avd, avd, api: st.api || null, imageType: st.imageType || null, avds, emulatorRunning: emuRunning, serverRunning: portOpen, port: P.port, portalPort: P.portalPort };
 }
 
 function lanIP() {
@@ -62,15 +90,16 @@ async function waitBoot(log, tries = 120) {
 async function startEmulator(log = () => {}) {
   ensureDirs();
   const st = loadState();
-  if (!st.avd) throw new Error('Aucun appareil installé : lancez d\'abord l\'installation.');
+  const avd = selectedAvd();
+  if (!avd) throw new Error('Aucun appareil installé : lancez d\'abord l\'installation.');
   const s = await status();
   if (s.emulatorRunning) { log('ℹ L\'émulateur tourne déjà.'); return s; }
 
   await adb(['start-server']);
-  log('🚀 Lancement d\'Android (1 à 3 min au premier démarrage) ...');
+  log(`🚀 Lancement d'Android (${avd}) — 1 à 3 min au premier démarrage ...`);
   const st2 = loadState();
   const audioOn = !(st2.settings && st2.settings.emulatorAudio === false);
-  const args = ['-avd', st.avd, '-no-window', '-no-snapshot', ...(audioOn ? [] : ['-no-audio']), '-gpu', 'swiftshader_indirect'];
+  const args = ['-avd', avd, '-no-window', '-no-snapshot', ...(audioOn ? [] : ['-no-audio']), '-gpu', 'swiftshader_indirect'];
   if (audioOn) log('🔊 Son de l\'Android activé sur cet ordinateur.');
   const child = spawn(emuBin(), args, { env: envWithTools(), detached: process.platform !== 'win32', stdio: ['ignore', fs.openSync(path.join(P.logs, 'emulator.log'), 'a'), fs.openSync(path.join(P.logs, 'emulator.err.log'), 'a')] });
   if (process.platform !== 'win32') child.unref();
@@ -175,4 +204,4 @@ async function openWelcome(log = () => {}) {
   return { url, localUrl: `http://localhost:${P.port}`, ip };
 }
 
-module.exports = { status, startEmulator, startServer, stopAll, openWelcome, lanIP, adb };
+module.exports = { status, startEmulator, startServer, stopAll, openWelcome, lanIP, adb, listAvds, selectedAvd };

@@ -8,11 +8,15 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
+const { WebSocketServer } = require('ws');
 const { P, loadState } = require('./paths');
 const emu = require('./emulatorControl');
+const audioBridge = require('./audioBridge');
 
 let server = null;
 let clientApkPath = null;
+let wssAudio = null;
+let wssMic = null;
 
 function setClientApkPath(p) { clientApkPath = p; }
 
@@ -267,6 +271,76 @@ document.querySelectorAll('.preset').forEach(function(b){
 setPresetUI(); refreshLinks();
 setInterval(refreshLinks, 4000);
 
+// ---------- Lecteur audio (WebSocket /audio → WebAudio) ----------
+var actx = null, gainNode = null, nextTime = 0, audioMuted = false, audioStarted = false;
+var aVol = 100, aDelay = 250;
+try { var sa = JSON.parse(localStorage.getItem('droidweb-audio')||'{}'); aVol = sa.vol ?? 100; aDelay = sa.delay ?? 250; audioMuted = !!sa.muted; } catch(e){}
+function saveAudioCfg(){ try { localStorage.setItem('droidweb-audio', JSON.stringify({vol:aVol, delay:aDelay, muted:audioMuted})); } catch(e){} }
+function audioStart(){
+  if (audioStarted) return; audioStarted = true;
+  actx = new (window.AudioContext||window.webkitAudioContext)({sampleRate:48000});
+  gainNode = actx.createGain(); gainNode.gain.value = (audioMuted?0:aVol/100); gainNode.connect(actx.destination);
+  var ws = new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/audio');
+  ws.binaryType = 'arraybuffer';
+  nextTime = actx.currentTime + aDelay/1000 + 0.12;
+  ws.onmessage = function(ev){
+    if (!actx) return;
+    var int16 = new Int16Array(ev.data);
+    var ab = actx.createBuffer(1, int16.length, 48000);
+    var ch = ab.getChannelData(0);
+    for (var i=0;i<int16.length;i++) ch[i] = int16[i]/32768;
+    var src = actx.createBufferSource(); src.buffer = ab; src.connect(gainNode);
+    var t = Math.max(nextTime, actx.currentTime + 0.03);
+    src.start(t); nextTime = t + int16.length/48000;
+    if (nextTime < actx.currentTime - 1) nextTime = actx.currentTime + 0.05; // resynchro si retard
+  };
+  ws.onclose = function(){ audioStarted = false; setTimeout(audioStart, 1500); };
+}
+document.getElementById('aVol').value = aVol; document.getElementById('a-vol').textContent = aVol;
+document.getElementById('aDelay').value = aDelay; document.getElementById('a-delay').textContent = aDelay;
+document.getElementById('aVol').oninput = function(){ aVol=+this.value; document.getElementById('a-vol').textContent=aVol; if(gainNode) gainNode.gain.value = audioMuted?0:aVol/100; saveAudioCfg(); };
+document.getElementById('aDelay').oninput = function(){ aDelay=+this.value; document.getElementById('a-delay').textContent=aDelay; nextTime = 0; saveAudioCfg(); };
+document.getElementById('btn-audio-toggle').onclick = function(){
+  audioMuted = !audioMuted; if(gainNode) gainNode.gain.value = audioMuted?0:aVol/100;
+  this.textContent = audioMuted ? '🔊 Remettre le son' : '🔇 Couper le son'; saveAudioCfg();
+};
+// ---------- Micro du navigateur/téléphone → Android (WS /mic) ----------
+var micWs = null, micStream = null, micProc = null;
+document.getElementById('btn-mic').onclick = async function(){
+  var btn = this;
+  if (micWs) { // stop
+    try { micProc && micProc.disconnect(); micStream && micStream.getTracks().forEach(t=>t.stop()); micWs.close(); } catch(e){}
+    micWs = null; btn.textContent = '🎤 Utiliser mon micro dans l\'Android'; document.getElementById('mic-state').textContent = '';
+    return;
+  }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}});
+    var mctx = new (window.AudioContext||window.webkitAudioContext)({sampleRate:48000});
+    var src = mctx.createMediaStreamSource(micStream);
+    micProc = mctx.createScriptProcessor(2048, 1, 1);
+    micWs = new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/mic');
+    micWs.binaryType = 'arraybuffer';
+    micProc.onaudioprocess = function(e){
+      if (!micWs || micWs.readyState !== 1) return;
+      var inp = e.inputBuffer.getChannelData(0);
+      var out = new Int16Array(inp.length);
+      for (var i=0;i<inp.length;i++){ var v=Math.max(-1,Math.min(1,inp[i])); out[i]= v<0 ? v*32768 : v*32767; }
+      micWs.send(out.buffer);
+    };
+    src.connect(micProc); micProc.connect(mctx.destination);
+    btn.textContent = '🎤 Micro actif ✔ (arrêter)';
+    document.getElementById('mic-state').textContent = 'Parlez : votre micro est celui de l\'Android.';
+  } catch(e) { document.getElementById('mic-state').textContent = '⚠ Micro refusé : ' + e.message; }
+};
+// ---------- statut audio ----------
+fetch('/api/audio').then(r=>r.json()).then(function(a){
+  var el = document.getElementById('audio-state');
+  if (a.running) { el.textContent = '🟢 pont audio actif'; document.getElementById('audio-off').classList.add('hidden'); document.getElementById('audio-on').classList.remove('hidden'); audioStart(); }
+  else if (!a.available) el.textContent = '🟡 outil audio absent (build dev)';
+  else if (!a.virtualDevice) el.textContent = '🟡 BlackHole non détecté sur l\'ordinateur';
+  else el.textContent = '⚪ inactif (activez dans l\'app DroidWeb)';
+}).catch(function(){});
+
 async function refresh(){
   try{
     var r = await fetch('/api/devices'); var d = await r.json();
@@ -308,6 +382,12 @@ async function handle(req, res) {
     return;
   }
 
+  if (url.pathname === '/api/audio') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ...audioBridge.status(), portalPort: P.portalPort }));
+    return;
+  }
+
   if (url.pathname === '/DroidWeb-Client.apk') {
     if (clientApkPath && fs.existsSync(clientApkPath)) {
       res.writeHead(200, {
@@ -339,6 +419,17 @@ function start() {
   return new Promise((resolve, reject) => {
     if (server) return resolve(server.address());
     server = http.createServer((req, res) => { handle(req, res).catch((e) => { try { res.writeHead(500); res.end(String(e)); } catch {} }); });
+    wssAudio = new WebSocketServer({ noServer: true });
+    wssMic = new WebSocketServer({ noServer: true });
+    server.on('upgrade', (req, socket, head) => {
+      const p = new URL(req.url, 'http://x').pathname;
+      if (p === '/audio') wssAudio.handleUpgrade(req, socket, head, (ws) => wssAudio.emit('connection', ws, req));
+      else if (p === '/mic') wssMic.handleUpgrade(req, socket, head, (ws) => { audioBridge.attachMicSink(ws); wssMic.emit('connection', ws, req); });
+      else socket.destroy();
+    });
+    audioBridge.setBroadcast((chunk) => {
+      for (const c of wssAudio.clients) if (c.readyState === 1) c.send(chunk);
+    });
     server.on('error', reject);
     server.listen(P.portalPort, '0.0.0.0', () => resolve(server.address()));
   });

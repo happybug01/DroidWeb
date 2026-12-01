@@ -235,7 +235,20 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit) {
                     ) {
                         Icon(Icons.Default.Update, null)
                         Spacer(Modifier.width(6.dp))
-                        Text("🔄 Vérifier les mises à jour")
+                        Text("🔄 Vérifier les mises à jour (v${BuildConfig.VERSION_NAME})")
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                        val auto = remember { mutableStateOf(Updater.isAuto(ctx)) }
+                        androidx.compose.material3.Checkbox(
+                            checked = auto.value,
+                            onCheckedChange = { auto.value = it; Updater.setAuto(ctx, it) }
+                        )
+                        Text(
+                            "Mise à jour automatique (télécharge et installe tout seul)",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                        )
                     }
                     if (found.isNotEmpty()) {
                         Spacer(Modifier.height(14.dp))

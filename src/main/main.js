@@ -13,6 +13,7 @@ const emu = require('./emulatorControl');
 const apks = require('./apkManager');
 const updater = require('./updater');
 const webPortal = require('./webPortal');
+const audioBridge = require('./audioBridge');
 
 function resolveClientApk() {
   const prod = path.join(process.resourcesPath, 'DroidWeb-Client.apk');
@@ -99,6 +100,7 @@ app.whenReady().then(() => {
           log('🔁 Reprise automatique d\'Android (réglage activé) …');
           await emu.startEmulator(log);
           await emu.startServer(log);
+          if (s.audioToPhone) { try { audioBridge.start(log); } catch {} }
           send('emu:auto-started', await emu.status());
         } catch (e) { log('⚠ Reprise auto impossible : ' + e.message); }
       }, 3000);
@@ -122,7 +124,7 @@ app.on('before-quit', (e) => {
   quitting = true;
   try { saveState({ lastPage: currentPage, closedAt: new Date().toISOString() }); } catch {}
   send('app:closing');
-  setTimeout(() => { try { webPortal.stop(); } catch {} app.exit(0); }, 1700);
+  setTimeout(() => { try { webPortal.stop(); audioBridge.stop(); } catch {} app.exit(0); }, 1700);
 });
 
 // ---------- IPC ----------
@@ -157,7 +159,19 @@ ipcMain.handle('install:run', async (ev, opts) => {
 });
 
 ipcMain.handle('emu:status', () => emu.status());
-ipcMain.handle('emu:start', async () => { log('=== Démarrage ==='); const s = await emu.startEmulator(log); await emu.startServer(log); return s; });
+ipcMain.handle('avds:list', () => emu.listAvds());
+ipcMain.handle('avds:select', (ev, name) => { saveState({ selectedAvd: name }); return emu.selectedAvd(); });
+ipcMain.handle('emu:start', async () => {
+  log('=== Démarrage ===');
+  const s = await emu.startEmulator(log);
+  await emu.startServer(log);
+  // Pont audio vers téléphone/navigateur si activé dans les réglages
+  const st = loadState();
+  if (st.settings && st.settings.audioToPhone) {
+    try { audioBridge.start(log); } catch (e) { log('⚠ Audio: ' + e.message); }
+  }
+  return s;
+});
 ipcMain.handle('emu:stop', async () => { await emu.stopAll(log); return emu.status(); });
 ipcMain.handle('emu:openWelcome', async () => {
   const info = await emu.openWelcome(log);
@@ -194,6 +208,21 @@ ipcMain.handle('portal:devices', () => webPortal.listDevices());
 ipcMain.handle('portal:open', async () => {
   const ip = emu.lanIP();
   shell.openExternal(`http://${ip || 'localhost'}:${P.portalPort}/`);
+});
+
+// ---------- Pont audio (son de l'Android → téléphone/navigateur) ----------
+ipcMain.handle('audio:status', () => audioBridge.status());
+ipcMain.handle('audio:start', async () => {
+  const ok = audioBridge.start(log);
+  const st = loadState();
+  saveState({ settings: { ...(st.settings || {}), audioToPhone: ok } });
+  return { ...audioBridge.status(), ok };
+});
+ipcMain.handle('audio:stop', async () => {
+  audioBridge.stop(log);
+  const st = loadState();
+  saveState({ settings: { ...(st.settings || {}), audioToPhone: false } });
+  return audioBridge.status();
 });
 
 ipcMain.handle('apk:list', () => apks.listLocalApks());

@@ -55,7 +55,13 @@ fun App() {
     var screen by remember { mutableStateOf<Screen>(Screen.Connect) }
     var closing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val activity = LocalContext.current as ComponentActivity
+    val ctx = LocalContext.current
+    val activity = ctx as ComponentActivity
+
+    // Mise à jour automatique au démarrage (télécharge + installe tout seul si une nouvelle version existe)
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        Updater.checkAuto(ctx, BuildConfig.VERSION_NAME)
+    }
 
     // Écran de fermeture « Fermeture de DroidWeb… » + sauvegarde (préférences déjà persistées)
     BackHandler(enabled = !closing) {

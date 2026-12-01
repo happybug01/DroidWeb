@@ -13,7 +13,7 @@ function showPage(name) {
   if (name === 'emulator') refreshEmu();
   if (name === 'portal') refreshPortal();
   if (name === 'apks') { refreshApks(); refreshApps(); }
-  if (name === 'settings') refreshSettings();
+  if (name === 'settings') { refreshSettings(); refreshAudioState(); }
 }
 $$('.nav').forEach((b) => b.addEventListener('click', () => showPage(b.dataset.page)));
 
@@ -117,7 +117,19 @@ async function refreshEmu() {
   $('#emu-state').textContent = s.emulatorRunning
     ? (s.serverRunning ? '🟢 Android + interface web en marche (port ' + s.port + ')' : '🟡 Android démarre, interface web en cours…')
     : '🔴 Android arrêté';
-  $('#emu-avd').textContent = s.avd ? `Appareil installé : ${s.avd} (Android API ${s.api}, image ${s.imageType})` : 'Aucun appareil installé pour le moment.';
+  $('#emu-avd').textContent = s.avd ? `Appareil lancé : ${s.avd}` : 'Aucun appareil installé pour le moment.';
+  const sel = $('#sel-avd');
+  if (s.avds && s.avds.length) {
+    sel.innerHTML = '';
+    for (const a of s.avds) {
+      const o = document.createElement('option');
+      o.value = a.name;
+      o.textContent = `${a.name} — Android API ${a.api}${a.imageType ? ' · ' + a.imageType : ''}`;
+      if (a.name === s.avd) o.selected = true;
+      sel.appendChild(o);
+    }
+    sel.onchange = () => window.droid.avdsSelect(sel.value);
+  } else { sel.innerHTML = '<option value="">aucun appareil installé</option>'; }
   $('#qr-card').classList.toggle('hidden', !s.serverRunning);
 }
 $('#btn-start').addEventListener('click', async () => {
@@ -292,6 +304,23 @@ $$('#q-presets .preset').forEach((b) => b.addEventListener('click', async () => 
 $('#set-audio').addEventListener('change', (e) => saveSettings({ emulatorAudio: e.target.checked }));
 $('#set-autoresume').addEventListener('change', (e) => saveSettings({ autoResume: e.target.checked }));
 
+async function refreshAudioState() {
+  try {
+    const a = await window.droid.audioStatus();
+    const el = $('#audio-state');
+    if (a.running) el.textContent = '🟢 Pont audio ACTIF : le son de l\'Android sort sur le téléphone/navigateur (pas sur cet ordinateur).';
+    else if (!a.available) el.textContent = '🟡 Outil audio non embarqué dans cette build.';
+    else if (!a.virtualDevice) el.textContent = '🟡 BlackHole non détecté sur cet ordinateur — installez BlackHole 64ch (gratuit) pour envoyer le son vers le téléphone.';
+    else el.textContent = '⚪ Pont audio inactif — cochez la case ci-dessus.';
+    $('#set-audio-phone').checked = a.running;
+  } catch (e) { $('#audio-state').textContent = '⚠ ' + e.message; }
+}
+$('#set-audio-phone').addEventListener('change', async (e) => {
+  if (e.target.checked) { await window.droid.audioStart(); } else { await window.droid.audioStop(); }
+  await saveSettings({ audioToPhone: e.target.checked });
+  refreshAudioState();
+});
+
 // Écran de fermeture « Fermeture de DroidWeb… » (sauvegarde avant de quitter)
 window.droid.onClosing(() => { $('#closing-overlay').classList.remove('hidden'); });
 window.droid.onEmuAutoStarted(() => { refreshEmu(); refreshPortal(); });
@@ -311,7 +340,7 @@ async function checkUpdate(silent) {
       $('#update-banner').classList.remove('hidden');
       if (silent) appendLog($('#emu-log'), `🎉 Mise à jour ${info.latest} disponible.`);
     } else {
-      $('#update-status').textContent = 'Mise à jour : à jour ✔';
+      $('#update-status').textContent = `✔ À jour — vous avez la dernière version (${info.current === info.latest ? 'v' + info.current : info.latest})`;
     }
   } catch (e) {
     $('#update-status').textContent = 'Mise à jour : vérif. impossible (hors ligne ?)';

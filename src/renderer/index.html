@@ -110,6 +110,11 @@
     <section class="page" id="page-emulator">
       <h1>Émulateur</h1>
       <p class="lead">Démarrez le vrai Android, puis connectez-vous depuis n'importe quel appareil du même Wi-Fi.</p>
+      <div class="card">
+        <h3>📱 Version d'Android à lancer</h3>
+        <select id="sel-avd" style="min-width:280px"></select>
+        <div class="hint" style="margin-top:6px">Plusieurs versions installées ? Choisissez ici laquelle lancer. Pour en installer une autre : onglet « ⬇️ Installer ».</div>
+      </div>
       <div class="card row">
         <div>
           <div class="hint" id="emu-state">Vérification…</div>
@@ -212,8 +217,10 @@
       </div>
       <div class="card">
         <h3>🔊 Audio</h3>
-        <label class="check"><input type="checkbox" id="set-audio" checked> <span><b>Son de l'Android sur cet ordinateur</b> (haut-parleurs / casque de l'ordinateur — appliquée au prochain démarrage de l'émulateur).</span></label>
-        <p class="hint">Le moteur d'affichage web actuel transporte la vidéo vers le navigateur/téléphone ; le son, lui, sort sur l'ordinateur. Le micro utilisé dans l'Android émulé est celui de l'ordinateur. Sur un téléphone, le casque/écouteurs Bluetooth sont utilisés automatiquement par le système pour le son.</p>
+        <label class="check"><input type="checkbox" id="set-audio" checked> <span><b>Son de l'Android aussi sur cet ordinateur</b> (haut-parleurs / casque du Mac/PC — appliqué au prochain démarrage de l'émulateur).</span></label>
+        <label class="check"><input type="checkbox" id="set-audio-phone"> <span><b>Envoyer le son de l'Android sur le téléphone / navigateur</b> (portail :8001) — le son sort alors sur l'appareil qui regarde, casque Bluetooth inclus. Nécessite BlackHole sur Mac.</span></label>
+        <div class="hint" id="audio-state">État du pont audio : vérification…</div>
+        <p class="hint">Le micro du téléphone peut aussi devenir le micro de l'Android : bouton 🎤 sur le portail. La synchro image/son se règle sur le portail (décalage en ms).</p>
       </div>
     </section>
 
