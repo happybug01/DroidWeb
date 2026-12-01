@@ -212,6 +212,24 @@ async function installInterne(opts) {
     fs.renameSync(path.join(tmp, 'ws-scrcpy-master'), P.ws);
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
   }
+  // Patchs DroidWeb embarqués (qualité vidéo en URL + sécurité token) appliqués sur ws-scrcpy
+  try {
+    const patchRoot = path.join(__dirname, '..', '..', 'assets', 'ws-scrcpy-patch');
+    if (fs.existsSync(patchRoot)) {
+      const walk = (dir) => {
+        for (const f of fs.readdirSync(dir)) {
+          const full = path.join(dir, f);
+          if (fs.statSync(full).isDirectory()) { walk(full); continue; }
+          const rel = path.relative(patchRoot, full);
+          const dst = path.join(P.ws, rel);
+          fs.mkdirSync(path.dirname(dst), { recursive: true });
+          fs.copyFileSync(full, dst);
+        }
+      };
+      walk(patchRoot);
+      log('🔧 Patchs DroidWeb appliqués à ws-scrcpy (sécurité token + réglages qualité).');
+    }
+  } catch (e) { log('⚠ Patch ws-scrcpy: ' + e.message); }
   if (!fs.existsSync(path.join(P.ws, 'node_modules'))) {
     log('📦 Installation des composants web (quelques minutes) ...');
     const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
