@@ -2,7 +2,7 @@
 # Remplace tous les assets d'une release EXISTANTE par les binaires courants de dist/.
 # Usage : ./scripts/remplacer-assets.sh v1.1.0
 set -euo pipefail
-VERSION="${1:-v1.0.0}"
+VERSION="${1:-v1.4.1}"
 V="${VERSION#v}"
 cd "$(dirname "$0")/.."
 REPO="happybug01/DroidWeb"

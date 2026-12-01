@@ -4,7 +4,7 @@
 # Prérequis : binaires construits (npm run dist:*) avec la version correspondante dans package.json
 # Token : variable GH_TOKEN ou fichier ~/.droidweb_gh_token (chmod 600).
 set -euo pipefail
-VERSION="${1:-v1.0.0}"
+VERSION="${1:-v1.4.1}"
 V="${VERSION#v}"
 cd "$(dirname "$0")/.."
 REPO="happybug01/DroidWeb"
