@@ -110,6 +110,11 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: ()
     var server by remember { mutableStateOf(prefs.getString("server", "") ?: "") }
     var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
     var qpreset by remember { mutableStateOf(prefs.getString("qpreset", "auto") ?: "auto") }
+    var updState by remember { mutableStateOf("Vérification de la version…") }
+    val scope0 = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        updState = Updater.statusText(ctx, BuildConfig.VERSION_NAME)
+    }
     var scanning by remember { mutableStateOf(false) }
     var scanProgress by remember { mutableStateOf(0) }
     var found by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -243,13 +248,18 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: ()
                     }
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(
-                        onClick = { Updater.checkAndOffer(ctx, BuildConfig.VERSION_NAME) },
+                        onClick = {
+                            Updater.checkAndOffer(ctx, BuildConfig.VERSION_NAME)
+                            scope0.launch { updState = Updater.statusText(ctx, BuildConfig.VERSION_NAME) }
+                        },
                         modifier = Modifier.fillMaxWidth().height(46.dp)
                     ) {
                         Icon(Icons.Default.Update, null)
                         Spacer(Modifier.width(6.dp))
-                        Text("🔄 Vérifier les mises à jour (v${BuildConfig.VERSION_NAME})")
+                        Text("🔄 Vérifier les mises à jour")
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Text(updState, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
                     Spacer(Modifier.height(6.dp))
                     androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
                         val auto = remember { mutableStateOf(Updater.isAuto(ctx)) }

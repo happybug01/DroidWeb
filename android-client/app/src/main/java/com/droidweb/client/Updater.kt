@@ -32,6 +32,8 @@ object Updater {
     private const val REPO_API = "https://api.github.com/repos/happybug01/DroidWeb/releases/latest"
     private const val PREFS = "droidweb"
     private const val KEY_AUTO = "autoUpdate"
+    private const val KEY_OFFERED = "lastOfferedTag"
+    private const val KEY_DL = "lastDownloadedTag"
 
     data class Release(val tag: String, val pageUrl: String, val apkUrl: String?, val notes: String)
     enum class State { A_jour, MAJ_LANCEE, MAJ_DISPO, ERREUR }
@@ -76,24 +78,34 @@ object Updater {
      *  - sinon : simple notification « mise à jour disponible »
      * Retourne l'état pour afficher un message clair.
      */
-    fun checkAuto(ctx: Context, currentVersion: String, notifyUpToDate: Boolean = false): kotlinx.coroutines.Job {
+    /**
+     * Retourne l'état pour l'UI : "a_jour:vX" | "maj:vX" | "erreur"
+     * Mode AUTO : télécharge et ouvre l'installateur automatiquement, UNE SEULE fois par version
+     * (mémorisé dans lastDownloadedTag) — plus de boucle si on annule l'installation.
+     */
+    fun checkAuto(ctx: Context, currentVersion: String): kotlinx.coroutines.Job {
         return MainScope().launch {
-            val rel = latestRelease()
-            if (rel == null) {
-                if (notifyUpToDate) toast(ctx, "⚠ Impossible de vérifier (hors ligne ?)")
-                return@launch
-            }
+            val rel = latestRelease() ?: return@launch
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             if (!isNewer(rel.tag, currentVersion)) {
-                if (notifyUpToDate) toast(ctx, "✔ Vous avez la dernière version (${currentVersion.removePrefix("v")})")
+                prefs.edit().remove(KEY_OFFERED).remove(KEY_DL).apply()
                 return@launch
             }
-            if (isAuto(ctx)) {
+            val alreadyDl = prefs.getString(KEY_DL, null) == rel.tag
+            if (isAuto(ctx) && !alreadyDl) {
+                prefs.edit().putString(KEY_DL, rel.tag).apply()
                 toast(ctx, "⬇ Mise à jour ${rel.tag} : téléchargement automatique…")
                 rel.apkUrl?.let { downloadAndAutoInstall(ctx, it, rel.tag) }
-            } else {
-                toast(ctx, "🎉 Version ${rel.tag} disponible (mise à jour auto désactivée)")
             }
         }
+    }
+
+    /** État clair pour l'affichage : "✔ Dernière version (vX.Y.Z)" ou "⬇ vX.Y.Z disponible". */
+    suspend fun statusText(ctx: Context, currentVersion: String): String {
+        val rel = latestRelease() ?: return "❓ vérification impossible (hors ligne)"
+        return if (!isNewer(rel.tag, currentVersion))
+            "✔ Dernière version installée : v${currentVersion.removePrefix("v")}"
+        else "⬇ Nouvelle version disponible : ${rel.tag}"
     }
 
     /** Dialogue manuel (bouton 🔄) avec message clair dans les deux cas. */
