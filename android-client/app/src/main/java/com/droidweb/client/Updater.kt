@@ -100,6 +100,22 @@ object Updater {
         }
     }
 
+    /**
+     * 🧹 Supprime les APK de mises à jour téléchargés (Downloads/DroidWeb-Client-*.apk).
+     * Appelé au démarrage : si l'app tourne, l'installation précédente est terminée,
+     * les fichiers téléchargés ne servent plus → on libère la place.
+     */
+    fun cleanupDownloadedApks(ctx: Context) {
+        MainScope().launch(Dispatchers.IO) {
+            try {
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                dir.listFiles()?.filter { it.name.startsWith("DroidWeb-Client-") && it.name.endsWith(".apk") }?.forEach {
+                    try { if (it.delete()) android.util.Log.i("DroidWeb", "🧹 ${it.name} supprimé (${it.length() / 1e6} Mo libérés)") } catch (_: Exception) {}
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
     /** État clair pour l'affichage : "✔ Dernière version (vX.Y.Z)" ou "⬇ vX.Y.Z disponible". */
     suspend fun statusText(ctx: Context, currentVersion: String): String {
         val rel = latestRelease() ?: return "❓ vérification impossible (hors ligne)"

@@ -266,6 +266,18 @@ async function installInterne(opts) {
   } catch {}
 
   saveState({ avd: avdName, api: opts.api, imageType: opts.imageType, imageArch: opts.imageArch, pkg, installedAt: new Date().toISOString() });
+
+  // 🧹 Nettoyage : supprime les archives d'installation téléchargées (elles ne servent plus,
+  //    tout est extrait) pour ne pas occuper ~2-3 Go inutilement.
+  try {
+    let freed = 0;
+    for (const f of ['jdk.dl', 'node.dl', 'tools.zip', 'wss.zip', 'wss-tmp', 'tools.dl']) {
+      const fp = path.join(P.root, f);
+      try { if (fs.existsSync(fp)) { const st = fs.statSync(fp); freed += st.isDirectory() ? 0 : st.size; fs.rmSync(fp, { recursive: true, force: true }); } } catch {}
+    }
+    if (freed > 1e6) log('🧹 Archives d\'installation supprimées : ' + (freed / 1e9).toFixed(1) + ' Go libérés.');
+  } catch {}
+
   log('✅ Installation terminée !');
   return { avd: avdName, pkg };
 }

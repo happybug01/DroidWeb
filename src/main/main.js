@@ -90,6 +90,8 @@ function createWindow() {
 
 app.whenReady().then(() => {
   createWindow();
+  // 🧹 Supprime les fichiers de la mise à jour précédente (déjà appliquée au lancement)
+  try { updater.cleanupUpdateDir(); } catch {}
   // Portail web (accès navigateur depuis le Wi-Fi) : démarré dès le lancement de l'app
   try {
     webPortal.setClientApkPath(resolveClientApk());

@@ -89,7 +89,7 @@ async function downloadAndApply(info, onProgress) {
     const neu = dest + '.new';
     fs.copyFileSync(dest, neu);
     fs.chmodSync(neu, 0o755);
-    const script = `while kill -0 ${pid} 2>/dev/null; do sleep 1; done; mv -f "${neu}" "${execPath}"; chmod +x "${execPath}"; nohup "${execPath}" >/dev/null 2>&1 &`;
+    const script = `while kill -0 ${pid} 2>/dev/null; do sleep 1; done; mv -f "${neu}" "${execPath}"; chmod +x "${execPath}"; rm -f "${dest}"; nohup "${execPath}" >/dev/null 2>&1 &`;
     spawn('sh', ['-c', script], { detached: true, stdio: 'ignore' }).unref();
     return { ok: true, mode: 'appimage-swap' };
   }
@@ -104,6 +104,7 @@ async function downloadAndApply(info, onProgress) {
       `if %errorlevel%==0 ( timeout /t 1 /nobreak >nul & goto wait )`,
       `move /y "${execPath}" "${execPath}.old" >nul`,
       `move /y "${dest}" "${execPath}" >nul`,
+      `del /f /q "${execPath}.old" >nul 2>&1`,
       `start "" "${execPath}"`,
     ].join('\r\n'));
     spawn('cmd', ['/c', bat], { detached: true, stdio: 'ignore', cwd: dir }).unref();
@@ -128,6 +129,7 @@ async function downloadAndApply(info, onProgress) {
       `rm -rf "${appBundle}.old"`,
       `mv "${appBundle}" "${appBundle}.old" 2>/dev/null || true`,
       `mv "${newApp}" "${appBundle}"`,
+      `rm -rf "${appBundle}.old" "${staging}" "${dest}"`,
       `open "${appBundle}"`,
       '',
     ].join('\n'));
@@ -139,4 +141,18 @@ async function downloadAndApply(info, onProgress) {
   return { ok: false, reason: 'Plateforme non gérée' };
 }
 
-module.exports = { check, downloadAndApply, semverGt, pickAsset, REPO };
+// Nettoie ~/DroidWeb/update (fichiers de la mise à jour précédente, déjà appliquée)
+function cleanupUpdateDir() {
+  try {
+    const dir = path.join(P.root, 'update');
+    if (fs.existsSync(dir)) {
+      let freed = 0;
+      for (const f of fs.readdirSync(dir)) {
+        try { const st = fs.statSync(path.join(dir, f)); freed += st.isDirectory() ? 0 : st.size; fs.rmSync(path.join(dir, f), { recursive: true, force: true }); } catch {}
+      }
+      if (freed > 0) console.log('[updater] 🧹 ' + (freed / 1e6).toFixed(0) + ' Mo libérés (ancienne mise à jour supprimée)');
+    }
+  } catch {}
+}
+
+module.exports = { check, downloadAndApply, semverGt, pickAsset, REPO, cleanupUpdateDir };

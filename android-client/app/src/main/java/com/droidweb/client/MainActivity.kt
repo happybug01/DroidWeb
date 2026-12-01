@@ -62,6 +62,8 @@ fun App() {
     // Mise à jour automatique au démarrage (télécharge + installe tout seul si une nouvelle version existe)
     androidx.compose.runtime.LaunchedEffect(Unit) {
         Updater.checkAuto(ctx, BuildConfig.VERSION_NAME)
+        // 🧹 Nettoyage : supprime les anciens APK de mise à jour téléchargés (place libérée)
+        Updater.cleanupDownloadedApks(ctx)
     }
 
     // Écran de fermeture « Fermeture de DroidWeb… » + sauvegarde (préférences déjà persistées)
