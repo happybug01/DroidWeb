@@ -44,7 +44,31 @@ function selectedAvd() {
   return st.avd || (avds[0] && avds[0].name) || null;
 }
 
+// Supprime automatiquement les AVD Android < 10 (API < 29) : l'encodeur H.264 de
+// l'émulateur API 28 échoue (0x80000000) → écran blanc, ces appareils sont inutilisables.
+let avdPurgeDone = false;
+function purgeUnsupportedAvds(log = () => {}) {
+  if (avdPurgeDone) return;
+  avdPurgeDone = true;
+  try {
+    const MIN_API = 29;
+    const st = loadState();
+    for (const a of listAvds()) {
+      if (a.api && a.api < MIN_API) {
+        log(`🗑 Suppression de l'appareil « ${a.name} » (Android API ${a.api} < ${MIN_API} : encodeur H.264 cassé, écran blanc)`);
+        try { fs.rmSync(path.join(P.avdHome, a.name + '.ini'), { force: true }); } catch {}
+        try { fs.rmSync(path.join(P.avdHome, a.name + '.avd'), { recursive: true, force: true }); } catch {}
+        if (st.selectedAvd === a.name || st.avd === a.name) {
+          const { selectedAvd: _s, avd: _a, ...rest } = st;
+          try { saveState(rest); } catch {}
+        }
+      }
+    }
+  } catch {}
+}
+
 async function status() {
+  purgeUnsupportedAvds();
   const st = loadState();
   let devices = '';
   try { devices = await adb(['devices']); } catch {}

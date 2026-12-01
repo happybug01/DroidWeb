@@ -9,6 +9,9 @@
 // À chaque nouvelle version d'Android, ajouter une ligne ici (et le repli de canal
 // dans installer.js fera le reste).
 const VERSIONS = [
+  // Android 9 volontairement listé mais INDISPONIBLE : l'encodeur H.264 de l'émulateur
+  // API 28 arm64 échoue (MediaCodec 0x80000000) → aucune image, écran blanc.
+  { api: 28, name: 'Android 9 Pie', minRAM: 6, recRAM: 8, unsupported: 'Indisponible : l\'encodeur vidéo H.264 de l\'émulateur Android 9 (API 28) échoue sur cette machine (MediaCodec error 0x80000000) → aucune image produite, écran blanc. Utilisez Android 10 ou plus récent.' },
   { api: 29, name: 'Android 10', minRAM: 6, recRAM: 8, tag: 'Le plus ancien supporté' },
   { api: 30, name: 'Android 11', minRAM: 8, recRAM: 10 },
   { api: 31, name: 'Android 12', minRAM: 8, recRAM: 12 },
@@ -34,7 +37,10 @@ function recommend(bench) {
   return VERSIONS.map((v) => {
     const reasons = [];
     let status;
-    if (arm64Only && v.api < ARM64_MIN_API) {
+    if (v.unsupported) {
+      status = 'indisponible';
+      reasons.push(v.unsupported);
+    } else if (arm64Only && v.api < ARM64_MIN_API) {
       status = 'indisponible';
       reasons.push('Image x86_64 uniquement : incompatible avec un Mac Apple Silicon (ARM64)');
     } else if (!bench.virtualization.available) {
@@ -74,7 +80,7 @@ function verdict(bench, recs) {
   if (top) return { niveau: 'capable', texte: `Machine capable : ${top.name} est recommandé. Les versions plus récentes sont aussi envisageables.` };
   const possible = recs.find((r) => r.status === 'possible');
   if (possible) return { niveau: 'modeste', texte: `Machine modeste : ${possible.name} est le meilleur compromis. Au-delà, ce sera lent.` };
-  return { niveau: 'insuffisante', texte: 'Ressources insuffisantes pour une expérience fluide : privilégiez Android 7.1/8.1 ou une machine plus puissante.' };
+  return { niveau: 'insuffisante', texte: 'Ressources insuffisantes pour une expérience fluide : privilégiez Android 10 ou une machine plus puissante.' };
 }
 
 module.exports = { VERSIONS, ARM64_MIN_API, MIN_API, recommend, verdict };
