@@ -114,6 +114,7 @@ class NativePlayer(
     private val udid: String,
     private val token: String,
     private val fp: String?,
+    private val qpreset: String = "auto",
 ) {
     enum class ConnState { CONNECTING, CONNECTED, RECONNECTING, ERROR }
     data class UiState(
@@ -123,6 +124,7 @@ class NativePlayer(
         val videoH: Int = 0,
         val error: String? = null,
         val audio: Boolean = false,
+        val noVideo: Boolean = false,
     )
     val ui = MutableStateFlow(UiState())
 
@@ -232,7 +234,12 @@ class NativePlayer(
                 client.newWebSocket(req, object : WebSocketListener() {
                     override fun onOpen(ws: WebSocket, response: Response) {
                         videoWs = ws
-                        ui.value = ui.value.copy(conn = ConnState.CONNECTED, error = null)
+                        firstFrame = false
+                        ui.value = ui.value.copy(conn = ConnState.CONNECTED, error = null, noVideo = false)
+                        scope.launch {
+                            delay(10000)
+                            if (running && !firstFrame) ui.value = ui.value.copy(noVideo = true)
+                        }
                     }
                     override fun onMessage(ws: WebSocket, bytes: ByteString) {
                         try { handleVideo(bytes.toByteArray()) } catch (_: Exception) {}
@@ -253,14 +260,78 @@ class NativePlayer(
         }
     }
 
+    private var screenW = 0
+    private var screenH = 0
+
     private fun handleVideo(data: ByteArray) {
         if (startsWith(data, "scrcpy_initial")) {
             val name = String(data, 14, minOf(64, data.size - 14)).trimEnd('\u0000')
             ui.value = ui.value.copy(device = name.ifBlank { udid })
+            // parse: magic(14) + name(64) + displaysCount(i32) + DisplayInfo{displayId,w,h,...}(24)
+            try {
+                if (data.size >= 14 + 64 + 4 + 24) {
+                    val o = 14 + 64
+                    val displays = readInt32(data, o)
+                    if (displays >= 1) {
+                        screenW = readInt32(data, o + 4 + 4)
+                        screenH = readInt32(data, o + 4 + 8)
+                    }
+                }
+            } catch (_: Exception) {}
+            sendVideoSettings()
             return
         }
         if (startsWith(data, "scrcpy_message")) return
         feedAnnexB(data)
+    }
+
+    private fun readInt32(b: ByteArray, o: Int): Int =
+        ((b[o].toInt() and 0xff) shl 24) or ((b[o + 1].toInt() and 0xff) shl 16) or
+            ((b[o + 2].toInt() and 0xff) shl 8) or (b[o + 3].toInt() and 0xff)
+
+    /** Envoie les réglages vidéo (message de contrôle 101) — indispensable pour démarrer l'encodeur. */
+    private fun sendVideoSettings() {
+        var w = screenW; var h = screenH
+        if (w <= 0 || h <= 0) { w = 1080; h = 2400 }
+        var bitrate = 8_000_000
+        var maxFps = 60
+        var iFrame = 10
+        var codecOpts = ""
+        var maxSize = 0
+        when (qpreset) {
+            "haute" -> { bitrate = 16_000_000; maxFps = 60; iFrame = 5 }
+            "latence" -> { bitrate = 6_000_000; maxFps = 60; maxSize = 1280; iFrame = 2; codecOpts = "tune=zerolatency" }
+        }
+        if (maxSize > 0 && maxOf(w, h) > maxSize) {
+            val s = maxSize.toFloat() / maxOf(w, h)
+            w = (w * s).toInt(); h = (h * s).toInt()
+        }
+        // s'assurer que les dimensions sont paires (requis par H.264)
+        w = w and 0x7ffffffe; h = h and 0x7ffffffe
+        val opts = codecOpts.toByteArray(Charsets.UTF_8)
+        val b = ByteArray(1 + 35 + 4 + opts.size + 4)
+        var o = 0
+        b[o++] = 101 // TYPE_CHANGE_STREAM_PARAMETERS
+        o = putInt(b, o, bitrate); o = putInt(b, o, maxFps)
+        b[o++] = iFrame.toByte()
+        o = putShort(b, o, w); o = putShort(b, o, h)
+        o += 8 // crop l/t/r/b = 0
+        b[o++] = 0 // sendFrameMeta
+        b[o++] = 0xff.toByte() // lockedVideoOrientation = -1
+        o = putInt(b, o, 0) // displayId
+        o = putInt(b, o, opts.size); System.arraycopy(opts, 0, b, o, opts.size); o += opts.size
+        putInt(b, o, 0) // encoderName len = 0 (auto)
+        send(b)
+    }
+
+    private fun putInt(b: ByteArray, o: Int, v: Int): Int {
+        b[o] = (v shr 24).toByte(); b[o + 1] = (v shr 16).toByte()
+        b[o + 2] = (v shr 8).toByte(); b[o + 3] = v.toByte()
+        return o + 4
+    }
+    private fun putShort(b: ByteArray, o: Int, v: Int): Int {
+        b[o] = (v shr 8).toByte(); b[o + 1] = v.toByte()
+        return o + 2
     }
 
     private fun startsWith(d: ByteArray, magic: String): Boolean {
@@ -371,7 +442,11 @@ class NativePlayer(
                         ui.value = ui.value.copy(videoW = videoW, videoH = videoH)
                     }
                     out >= 0 -> {
-                        if (!firstFrame) { firstFrame = true; onFirstFrame?.invoke() }
+                        if (!firstFrame) {
+                            firstFrame = true
+                            ui.value = ui.value.copy(noVideo = false)
+                            onFirstFrame?.invoke()
+                        }
                         dec.releaseOutputBuffer(out, true)
                     }
                 }

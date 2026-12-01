@@ -167,9 +167,12 @@ async function installInterne(opts) {
   });
 
   // 5. Paquets : platform-tools, emulator, image système choisie.
-  //    Repli automatique de canal si l'image demandée n'existe pas pour cet API/arch
-  //    (ex. google_apis_playstore avant API 28) : on essaie default, puis google_apis.
-  const channels = [...new Set([opts.imageType, 'google_apis', 'default'])];
+  //    Repli automatique de canal si l'image demandée n'existe pas pour cet API/arch.
+  //    IMPORTANT : on préfère 'google_apis' à l'AOSP 'default' — sur certaines images AOSP
+  //    (ex. android-28 default arm64-v8a) l'encodeur H.264 C2 échoue (0x80000000) et
+  //    scrcpy ne produit aucune image (écran blanc). Les images google_apis ont un
+  //    encodeur logiciel fonctionnel. L'AOSP 'default' n'est utilisé qu'en dernier recours.
+  const channels = [...new Set(['google_apis', opts.imageType, 'default'])];
   let pkg = null;
   for (const ch of channels) {
     const cand = `system-images;android-${opts.api};${ch};${opts.imageArch}`;

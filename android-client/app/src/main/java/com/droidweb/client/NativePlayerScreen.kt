@@ -63,10 +63,11 @@ fun NativePlayerScreen(
     udid: String,
     token: String,
     fp: String,
+    qpreset: String = "auto",
     onExit: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val player = remember { NativePlayer(host, streamPort, portalPort, udid, token, fp) }
+    val player = remember { NativePlayer(host, streamPort, portalPort, udid, token, fp, qpreset) }
     val ui by player.ui.collectAsState()
     var started by remember { mutableStateOf(false) }
     var micOn by remember { mutableStateOf(false) }
@@ -186,6 +187,14 @@ fun NativePlayerScreen(
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.size(12.dp))
                     Text("Connexion à l'Android de l'ordinateur…", fontSize = 14.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
+                    if (ui.noVideo) {
+                        Spacer(Modifier.size(8.dp))
+                        Text(
+                            "⚠ Connecté mais aucune image reçue : l'encodeur vidéo de l'émulateur a peut-être échoué. Redémarrez l'Android dans l'app PC.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
             if (ui.conn != NativePlayer.ConnState.CONNECTED) {

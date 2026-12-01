@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
 sealed class Screen {
     object Connect : Screen()
     data class Player(val url: String) : Screen()
-    data class NativePlayer(val host: String, val portalPort: Int, val streamPort: Int, val udid: String, val token: String, val fp: String) : Screen()
+    data class NativePlayer(val host: String, val portalPort: Int, val streamPort: Int, val udid: String, val token: String, val fp: String, val qpreset: String = "auto") : Screen()
     object Bench : Screen()
     object QrScan : Screen()
 }
@@ -91,8 +91,9 @@ fun App() {
             val host = server.substringBefore(":")
             val portalPort = server.substringAfter(":", "8001").toIntOrNull() ?: 8001
             val fp = prefs.getString("fp", "") ?: ""
+            val qpreset = prefs.getString("qpreset", "auto") ?: "auto"
             val d = NativePlayer.discover(host, portalPort, token, fp)
-            if (d != null) screen = Screen.NativePlayer(host, portalPort, d.streamPort, d.serial, token, fp)
+            if (d != null) screen = Screen.NativePlayer(host, portalPort, d.streamPort, d.serial, token, fp, qpreset)
         }
     }
 
@@ -110,7 +111,7 @@ fun App() {
             is Screen.Player -> PlayerScreen(url = s.url, onExit = { screen = Screen.Connect })
             is Screen.NativePlayer -> NativePlayerScreen(
                 host = s.host, portalPort = s.portalPort, streamPort = s.streamPort,
-                udid = s.udid, token = s.token, fp = s.fp,
+                udid = s.udid, token = s.token, fp = s.fp, qpreset = s.qpreset,
                 onExit = { screen = Screen.Connect }
             )
             is Screen.Bench -> BenchScreen(onBack = { screen = Screen.Connect })
