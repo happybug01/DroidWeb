@@ -71,6 +71,7 @@ fun QrScanScreen(onResult: (String) -> Unit, onBack: () -> Unit) {
                 val previewView = remember { PreviewView(ctx) }
                 DisposableEffect(Unit) {
                     val executor = Executors.newSingleThreadExecutor()
+                    val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
                     val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                     cameraProviderFuture.addListener({
                         val cameraProvider = cameraProviderFuture.get()
@@ -79,25 +80,25 @@ fun QrScanScreen(onResult: (String) -> Unit, onBack: () -> Unit) {
                             .setTargetResolution(Size(1280, 720))
                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                             .build()
-                        val scanner = BarcodeScanning.getClient()
+                        val scanner = BarcodeScanning.getClient() // détecte le QR code par défaut
+                        var done = false
                         analysis.setAnalyzer(executor) { imageProxy ->
                             val mediaImage = imageProxy.image
-                            if (mediaImage != null) {
+                            if (mediaImage != null && !done) {
                                 val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
                                 scanner.process(image)
                                     .addOnSuccessListener { barcodes ->
                                         for (b in barcodes) {
-                                            if (b.valueType == Barcode.TYPE_TEXT) {
-                                                val raw = b.rawValue ?: continue
-                                                if (raw.contains("token") && raw.contains("http")) {
-                                                    onResult(raw)
-                                                    imageProxy.close()
-                                                    return@addOnSuccessListener
-                                                }
+                                            val raw = b.rawValue ?: continue
+                                            // accepte le QR d'appairage JSON (contient token+url) ou une URL simple
+                                            if (raw.contains("token") || raw.contains("droidweb") || raw.startsWith("http")) {
+                                                done = true
+                                                mainHandler.post { onResult(raw) } // retour sur le thread UI
+                                                break
                                             }
                                         }
                                     }
-                                    .addOnCompleteListener { imageProxy.close() }
+                                    .addOnCompleteListener { imageProxy.close() } // fermé UNE seule fois
                             } else {
                                 imageProxy.close()
                             }

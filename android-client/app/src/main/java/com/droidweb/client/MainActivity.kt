@@ -86,16 +86,23 @@ fun App() {
             is Screen.Bench -> BenchScreen(onBack = { screen = Screen.Connect })
             is Screen.QrScan -> QrScanScreen(
                 onResult = { raw ->
-                    // QR d'appairage : JSON {url, token, fp}
+                    // QR d'appairage : JSON {url, token, fp} — ou une URL simple https://ip:8001/?token=…
                     try {
-                        val obj = org.json.JSONObject(raw)
-                        val url = obj.getString("url")
-                        val token = obj.optString("token", "")
-                        val fp = obj.optString("fp", "")
-                        val u = java.net.URL(url)
-                        val hostPort = u.host + ":" + u.port
-                        ctx.getSharedPreferences("droidweb", android.content.Context.MODE_PRIVATE)
-                            .edit().putString("server", hostPort).putString("token", token).putString("fp", fp).apply()
+                        val prefs = ctx.getSharedPreferences("droidweb", android.content.Context.MODE_PRIVATE)
+                        if (raw.trimStart().startsWith("{")) {
+                            val obj = org.json.JSONObject(raw)
+                            val url = obj.getString("url")
+                            val u = java.net.URL(url)
+                            prefs.edit()
+                                .putString("server", u.host + ":" + u.port)
+                                .putString("token", obj.optString("token", ""))
+                                .putString("fp", obj.optString("fp", ""))
+                                .apply()
+                        } else {
+                            val u = java.net.URL(raw)
+                            val token = u.query?.split("&")?.firstOrNull { it.startsWith("token=") }?.removePrefix("token=") ?: ""
+                            prefs.edit().putString("server", u.host + ":" + u.port).putString("token", token).apply()
+                        }
                     } catch (_: Exception) {}
                     screen = Screen.Connect
                 },
