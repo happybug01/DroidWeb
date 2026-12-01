@@ -92,6 +92,12 @@ async function startEmulator(log = () => {}) {
   const st = loadState();
   const avd = selectedAvd();
   if (!avd) throw new Error('Aucun appareil installé : lancez d\'abord l\'installation.');
+  // Garde : Android 9 (API 28) n'est plus supporté (encodeur H.264 de l'émulateur cassé → écran blanc)
+  const MIN_API = 29;
+  const avdInfo = listAvds().find((a) => a.name === avd);
+  if (avdInfo && avdInfo.api && avdInfo.api < MIN_API) {
+    throw new Error(`L'appareil « ${avd} » est en Android API ${avdInfo.api} : non supporté (l'encodeur vidéo de l'émulateur échoue, écran blanc). Choisissez un appareil Android 10 (API 29) ou plus récent.`);
+  }
   const s = await status();
   if (s.emulatorRunning) { log('ℹ L\'émulateur tourne déjà.'); return s; }
 

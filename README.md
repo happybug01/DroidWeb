@@ -29,7 +29,7 @@ Tous les fichiers : https://github.com/happybug01/DroidWeb/releases/latest — l
 ## ✨ Fonctionnalités (v1.4.x)
 
 - **📊 Diagnostic de la machine** : CPU, RAM, disque, virtualisation (VT-x/AMD-V, KVM, Hypervisor.framework) → **recommandation par version d'Android** ✅ recommandé / ⚠️ possible / ❌ trop gourmand, avec les raisons.
-- **🗓️ Android 9 (API 28) → Android 16 (API 36)**, avec ou sans Google (AOSP) + alternatives préinstallables (F-Droid, Aurora Store). **Sélecteur de version** dans l'app : plusieurs versions installées, vous choisissez laquelle lancer.
+- **🗓️ Android 10 (API 29) → Android 16 (API 36) — Android 9 retiré : encodeur H.264 de l/émulateur API 28 cassé (écran blanc)**, avec ou sans Google (AOSP) + alternatives préinstallables (F-Droid, Aurora Store). **Sélecteur de version** dans l'app : plusieurs versions installées, vous choisissez laquelle lancer.
 - **⬇️ Installation automatique** (~4 Go au premier lancement) : JDK 17, Node, outils Android, image système, appareil virtuel, interface web.
 - **📦 Gestionnaire d'APK** : glissez-déposez des `.apk` → installés dans Android, lancement/désinstallation en un clic.
 - **🔐 Sécurité entre l'ordinateur et les clients** : portail en **HTTPS** (certificat auto-signé DroidWeb) + **token d'appairage** (refus 403 sans token, sur le portail **et** sur ws-scrcpy) + **QR d'appairage** {url, token, empreinte SHA-256} affiché dans l'app PC + **certificat épinglé (pinning)** dans l'app Android — un faux serveur est refusé.

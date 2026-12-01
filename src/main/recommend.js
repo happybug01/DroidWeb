@@ -1,15 +1,15 @@
 'use strict';
 // Moteur de recommandation : quelle version d'Android virtualiser selon la machine ?
 // Statuts : recommande | possible | deconseille | indisponible
-// Plage supportée par DroidWeb : Android 9 (API 28) jusqu'au dernier Android connu.
+// Plage supportée par DroidWeb : Android 10 (API 29) jusqu'au dernier Android connu.
+// Android 9 (API 28) est retiré : l'encodeur H.264 de l'émulateur API 28 arm64 échoue
+// (MediaCodec 0x80000000) → aucune image produite (écran blanc). Android 10+ fonctionne.
 // Vérifié contre le dépôt Google (sdkmanager --list, nov. 2026) : les images
-// arm64-v8a existent de l'API 21 à 36 (google_apis + default) et google_apis_playstore
-// de l'API 28 à 36. -> Android 9..16 fonctionnent aussi bien sur Mac Apple Silicon que x86_64.
+// arm64-v8a google_apis existent de l'API 29 à 36. -> Android 10..16 sur Mac Apple Silicon et x86_64.
 // À chaque nouvelle version d'Android, ajouter une ligne ici (et le repli de canal
 // dans installer.js fera le reste).
 const VERSIONS = [
-  { api: 28, name: 'Android 9 Pie', minRAM: 6, recRAM: 8, tag: 'Le plus ancien supporté' },
-  { api: 29, name: 'Android 10', minRAM: 6, recRAM: 8 },
+  { api: 29, name: 'Android 10', minRAM: 6, recRAM: 8, tag: 'Le plus ancien supporté' },
   { api: 30, name: 'Android 11', minRAM: 8, recRAM: 10 },
   { api: 31, name: 'Android 12', minRAM: 8, recRAM: 12 },
   { api: 32, name: 'Android 12L', minRAM: 8, recRAM: 12 },
@@ -22,6 +22,9 @@ const VERSIONS = [
 // Images ARM64 (arm64-v8a) disponibles depuis l'API 21 (vérifié via sdkmanager --list).
 // Sur un Mac Apple Silicon (arm64), seules les images arm64 peuvent tourner nativement.
 const ARM64_MIN_API = 21;
+// Version minimale supportée : Android 10 (API 29). Android 9 (API 28) retiré car
+// l'encodeur H.264 de l'émulateur API 28 arm64 échoue (0x80000000) → écran blanc.
+const MIN_API = 29;
 
 const fmt = (n) => (n === null || n === undefined ? '?' : String(Math.round(n * 10) / 10).replace('.', ','));
 
@@ -74,4 +77,4 @@ function verdict(bench, recs) {
   return { niveau: 'insuffisante', texte: 'Ressources insuffisantes pour une expérience fluide : privilégiez Android 7.1/8.1 ou une machine plus puissante.' };
 }
 
-module.exports = { VERSIONS, ARM64_MIN_API, recommend, verdict };
+module.exports = { VERSIONS, ARM64_MIN_API, MIN_API, recommend, verdict };
