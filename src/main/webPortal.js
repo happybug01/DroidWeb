@@ -1,19 +1,59 @@
 'use strict';
-// Portail web DroidWeb : servi par l'app elle-même sur 0.0.0.0:8001.
-// Depuis n'importe quel navigateur du même Wi-Fi :
-//   http://<IP>:8001  → liste des Android actifs, bouton « Ouvrir » (deep-link ws-scrcpy),
-//                      QR code du portail, téléchargement de l'app DroidWeb Client (APK).
+// Portail web DroidWeb (v2) : servi par l'app sur 0.0.0.0:8001.
+// - liste des Android actifs avec deep-links ws-scrcpy complets (player + ws + qualité)
+// - panneau réglages qualité/latence (presets + manuel), mémorisé en localStorage côté client
+// - reprise de la dernière session (dernier appareil utilisé)
+// - téléchargement de l'app DroidWeb Client (APK)
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
-const { P } = require('./paths');
+const { P, loadState } = require('./paths');
 const emu = require('./emulatorControl');
 
 let server = null;
 let clientApkPath = null;
 
 function setClientApkPath(p) { clientApkPath = p; }
+
+// Presets qualité vidéo → query params ws-scrcpy (patch DroidWeb dans le client)
+const PRESETS = {
+  auto:    { label: 'Automatique (défaut)', params: {} },
+  haute:   { label: 'Haute qualité (latence un peu plus haute)', params: { vBitrate: 16000, vMaxFps: 60, vIFrame: 5 } },
+  latence: { label: 'Faible latence (qualité réduite)', params: { vBitrate: 6000, vMaxFps: 60, vMaxSize: 1280, vIFrame: 2, vCodec: 'tune=zerolatency' } },
+};
+
+function qualityQuery(q) {
+  // q = {preset:'auto'|'haute'|'latence', vBitrate?, vMaxFps?, vMaxSize?, vIFrame?, vCodec?}
+  let p = {};
+  if (q && q.preset && PRESETS[q.preset]) p = { ...PRESETS[q.preset].params };
+  if (q && q.manuel) {
+    if (q.vBitrate) p.vBitrate = q.vBitrate;
+    if (q.vMaxFps) p.vMaxFps = q.vMaxFps;
+    if (q.vMaxSize) p.vMaxSize = q.vMaxSize;
+    if (q.vIFrame) p.vIFrame = q.vIFrame;
+    if (q.vCodec) p.vCodec = q.vCodec; else if (q.preset === 'latence') p.vCodec = 'tune=zerolatency';
+  }
+  return new URLSearchParams(p).toString();
+}
+
+function defaultQuality() {
+  const st = loadState();
+  return (st.settings && st.settings.quality) || { preset: 'auto' };
+}
+
+function streamUrl(host, serial, q) {
+  const qs = qualityQuery(q);
+  const params = new URLSearchParams({
+    action: 'stream',
+    udid: serial,
+    player: '__PLAYER__', // remplacé côté client (détection navigateur)
+    ws: `ws://${host.split(':')[0]}:${P.port}/?action=goog-device-list`,
+    fitToScreen: '1',
+  });
+  if (qs) params.__qs = qs; // séparé pour pas casser URLSearchParams interne
+  return params;
+}
 
 async function listDevices() {
   let out = '';
@@ -49,17 +89,19 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function portalPage(host, devices, qrDataUrl, apkAvailable) {
-  const wsBase = `http://${host.replace(/:\d+$/, '')}:${P.port}`;
+function portalPage(host, devices, qrDataUrl, apkAvailable, defQuality, qParam) {
+  const wsBase = `http://${host.split(':')[0]}:${P.port}`;
   const selfUrl = `http://${host}/`;
+  const defQs = qualityQuery(defQuality);
+  const defPreset = ['auto', 'haute', 'latence', 'manuel'].includes(qParam || '') ? qParam : '';
   const cards = devices.length
     ? devices.map((d) => `
-      <div class="dev">
+      <div class="dev" data-serial="${esc(d.serial)}">
         <div class="dev-info">
           <div class="dev-name">🤖 ${esc(d.model)}</div>
           <div class="dev-sub">${esc(d.android)}${d.battery ? ' · 🔋 ' + esc(d.battery) : ''} · <span class="mono">${esc(d.serial)}</span></div>
         </div>
-        <a class="btn-open" href="${wsBase}/#!/action=stream&udid=${encodeURIComponent(d.serial)}" target="_blank" rel="noopener">▶ Ouvrir Android</a>
+        <a class="btn-open stream-link" data-serial="${esc(d.serial)}" href="#" target="_blank" rel="noopener">▶ Ouvrir Android</a>
       </div>`).join('')
     : `<div class="empty">😴 Aucun Android actif pour le moment.<br>Démarrez l'émulateur depuis l'application <b>DroidWeb</b> sur cet ordinateur, puis revenez ici.<br><button class="btn-open" id="btn-refresh">🔁 Rafraîchir</button></div>`;
 
@@ -94,8 +136,18 @@ a.btn.alt{background:var(--acc2)}
 .dev-name{font-weight:700;font-size:16px}
 .dev-sub{color:var(--dim);font-size:13px;margin-top:3px}
 .btn-open{display:inline-block;padding:11px 20px;border-radius:999px;background:var(--acc);color:#fff;text-decoration:none;font-weight:700;white-space:nowrap;border:0;font-size:15px;cursor:pointer}
+.btn-open.alt{background:var(--acc2)}
 .empty{text-align:center;color:var(--dim);padding:18px 6px;line-height:1.8}
 .foot{color:#ffffff55;font-size:11px;text-align:center;margin-top:8px;line-height:1.7}
+.presets{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.preset{padding:9px 16px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--txt);cursor:pointer;font-size:13px}
+.preset.on{background:var(--acc);border-color:var(--acc);font-weight:700}
+.sliders{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px}
+@media(max-width:560px){.sliders{grid-template-columns:1fr}}
+.sliders label{font-size:12px;color:var(--dim);display:block;margin-bottom:3px}
+.sliders input{width:100%}
+.sliders .val{color:#fff;font-weight:600}
+.note-audio{margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(255,193,7,.12);border:1px solid rgba(255,193,7,.35);font-size:12px;color:#ffe082;line-height:1.6}
 </style></head>
 <body><div class="wrap">
 <header><div class="logo">🤖</div><div><h1>DroidWeb</h1><div class="tag">Le vrai Android de cet ordinateur, dans votre navigateur</div></div></header>
@@ -107,35 +159,130 @@ a.btn.alt{background:var(--acc2)}
     <div>
       <div class="hint">Scannez ce QR code avec un autre appareil (même Wi-Fi), ou copiez l'adresse :</div>
       <div class="url" id="u">${esc(selfUrl)}</div>
-      <a class="btn" href="${wsBase}/" target="_blank" rel="noopener">🖥 Liste complète ws-scrcpy</a>
+      <a class="btn" href="${wsBase}/" target="_blank" rel="noopener">🖥 Liste ws-scrcpy</a>
       ${apkAvailable ? '<a class="btn alt" href="/DroidWeb-Client.apk" download>⬇ App DroidWeb Client (APK)</a>' : ''}
     </div>
   </div>
 </div>
 
 <div class="card">
+  <h2>⚙️ Qualité vidéo & latence <span class="hint">(mémorisée sur cet appareil)</span></h2>
+  <div class="presets" id="presets">
+    <button class="preset" data-preset="auto">🤖 Automatique</button>
+    <button class="preset" data-preset="haute">✨ Haute qualité</button>
+    <button class="preset" data-preset="latence">⚡ Faible latence</button>
+    <button class="preset" data-preset="manuel">🛠 Manuel</button>
+  </div>
+  <div class="sliders hidden" id="sliders">
+    <div><label>Débit vidéo : <span class="val" id="v-vBitrate">8</span> Mbit/s</label><input type="range" id="vBitrate" min="1" max="32" value="8"></div>
+    <div><label>Images/s max : <span class="val" id="v-vMaxFps">60</span></label><input type="range" id="vMaxFps" min="15" max="120" step="5" value="60"></div>
+    <div><label>Résolution max : <span class="val" id="v-vMaxSize">1920</span> px</label><input type="range" id="vMaxSize" min="480" max="2160" step="80" value="1920"></div>
+    <div><label>Image clé toutes les : <span class="val" id="v-vIFrame">5</span> s</label><input type="range" id="vIFrame" min="1" max="10" value="5"></div>
+  </div>
+  <p class="hint" style="margin-top:10px">💡 « Haute qualité » = plus de détails, latence légèrement plus haute. « Faible latence » = image plus petite et réactive, idéale pour jouer. Le réglage s'applique au prochain « ▶ Ouvrir Android ».</p>
+</div>
+
+<div class="card">
   <h2>▶ Android actifs sur cet ordinateur <span class="hint">(rafraîchi toutes les 4 s)</span></h2>
+  <div id="last-session"></div>
   <div id="devs">${cards}</div>
 </div>
 
-<div class="foot">Ouvrez l'APK téléchargé sur votre téléphone Android pour vous connecter en un appui (scan réseau + tests de puissance).<br>
+<div class="card">
+  <h2>🔊 Audio</h2>
+  <div class="note-audio">Le moteur d'affichage actuel (ws-scrcpy) transporte la <b>vidéo</b> vers ce navigateur ; le <b>son de l'Android sort sur l'ordinateur</b> (haut-parleurs du Mac/PC — réglable dans l'app DroidWeb, onglet « ⚙️ Réglages »). Le micro utilisé dans l'Android est celui de l'ordinateur. La sélection du casque/écouteurs Bluetooth de ce téléphone se fait automatiquement par le système lorsque le son arrivera.</div>
+</div>
+
+<div class="foot">L'APK DroidWeb Client offre en plus la connexion mémorisée, le scan réseau et les tests de puissance.<br>
 Si cette page est inaccessible depuis un autre appareil : même Wi-Fi requis, et autorisez « DroidWeb » dans le pare-feu de l'ordinateur.<br>Android est une marque de Google LLC.</div>
 </div>
 <script>
-document.getElementById('u').onclick=function(){navigator.clipboard&&navigator.clipboard.writeText(this.textContent)};
+var WS_BASE = ${JSON.stringify(wsBase)};
+var DEF_QS = ${JSON.stringify(defQs)};
+var DEF_PRESET = ${JSON.stringify(defPreset)};
+var u = document.getElementById('u');
+u.onclick = function(){ navigator.clipboard && navigator.clipboard.writeText(this.textContent); };
+
+function pickPlayer(){
+  try { if (window.VideoDecoder) return 'webcodecs'; } catch(e){}
+  try { if (window.MediaSource && MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01E"')) return 'mse'; } catch(e){}
+  return 'broadway';
+}
+function savedQ(){
+  try {
+    var s = localStorage.getItem('droidweb-q');
+    if (s) return JSON.parse(s);
+    if (DEF_PRESET) return {preset: DEF_PRESET};
+  } catch(e){}
+  return {preset:'auto'};
+}
+function saveQ(q){ try { localStorage.setItem('droidweb-q', JSON.stringify(q)); } catch(e){} }
+function qsFromQ(q){
+  var p = new URLSearchParams();
+  var preset = {auto:{}, haute:{vBitrate:16000,vMaxFps:60,vIFrame:5}, latence:{vBitrate:6000,vMaxFps:60,vMaxSize:1280,vIFrame:2,vCodec:'tune=zerolatency'}}[q.preset] || {};
+  var src = (q.preset==='manuel') ? q : preset;
+  for (var k in src){ if(k==='preset'||k==='manuel') continue; if(src[k]) p.set(k, src[k]); }
+  return p.toString();
+}
+function streamHref(serial){
+  var q = savedQ();
+  var p = new URLSearchParams({action:'stream', udid:serial, player:pickPlayer(), ws:'ws://'+location.hostname+':${P.port}/?action=goog-device-list', fitToScreen:'1'});
+  var qs = qsFromQ(q); if (qs) p.set('__dummy',''); // placeholder
+  var extra = qs ? '&'+qs : '';
+  var href = WS_BASE + '/#!' + p.toString().replace('__dummy=&','') + extra;
+  try { localStorage.setItem('droidweb-last-udid', serial); } catch(e){}
+  return href;
+}
+function refreshLinks(){
+  document.querySelectorAll('.stream-link').forEach(function(a){
+    a.setAttribute('href', streamHref(a.getAttribute('data-serial')));
+  });
+  var last = null; try { last = localStorage.getItem('droidweb-last-udid'); } catch(e){}
+  var el = document.getElementById('last-session');
+  if (last && document.querySelector('.stream-link[data-serial="'+last+'"]')) {
+    el.innerHTML = '<a class="btn-open alt" style="display:inline-block;margin-bottom:10px" href="'+streamHref(last)+'" target="_blank" rel="noopener">🔁 Reprendre la dernière session ('+last+')</a>';
+  } else el.innerHTML = '';
+}
+
+// UI presets
+var q = savedQ();
+function setPresetUI(){
+  document.querySelectorAll('.preset').forEach(function(b){
+    b.classList.toggle('on', b.getAttribute('data-preset') === q.preset);
+  });
+  document.getElementById('sliders').classList.toggle('hidden', q.preset !== 'manuel');
+}
+document.querySelectorAll('.preset').forEach(function(b){
+  b.onclick = function(){ q = {preset: b.getAttribute('data-preset')}; saveQ(q); setPresetUI(); refreshLinks(); };
+});
+['vBitrate','vMaxFps','vMaxSize','vIFrame'].forEach(function(id){
+  var el = document.getElementById(id);
+  el.value = q[id] || el.value;
+  document.getElementById('v-'+id).textContent = el.value;
+  el.oninput = function(){
+    document.getElementById('v-'+id).textContent = el.value;
+    q.preset = 'manuel'; q[id] = parseInt(el.value,10); saveQ(q); setPresetUI(); refreshLinks();
+  };
+});
+setPresetUI(); refreshLinks();
+setInterval(refreshLinks, 4000);
+
 async function refresh(){
   try{
-    const r=await fetch('/api/devices');const d=await r.json();
-    const el=document.getElementById('devs');
-    if(!d.devices.length){el.innerHTML='<div class="empty">😴 Aucun Android actif pour le moment.<br>Démarrez l\'émulateur depuis l\'application <b>DroidWeb</b> sur cet ordinateur.<br><button class="btn-open" onclick="refresh()">🔁 Rafraîchir</button></div>';return;}
-    const wsBase='http://'+location.hostname+':${P.port}';
-    el.innerHTML=d.devices.map(function(x){
+    var r = await fetch('/api/devices'); var d = await r.json();
+    var el = document.getElementById('devs');
+    if(!d.devices.length){
+      el.innerHTML = '<div class="empty">😴 Aucun Android actif pour le moment.<br>Démarrez l\'émulateur depuis l\'application <b>DroidWeb</b> sur cet ordinateur.<br><button class="btn-open" onclick="location.reload()">🔁 Rafraîchir</button></div>';
+      return;
+    }
+    el.innerHTML = d.devices.map(function(x){
       return '<div class="dev"><div class="dev-info"><div class="dev-name">🤖 '+x.model+'</div><div class="dev-sub">'+x.android+(x.battery?' · 🔋 '+x.battery:'')+' · <span class="mono">'+x.serial+'</span></div></div>'+
-      '<a class="btn-open" href="'+wsBase+'/#!/action=stream&udid='+encodeURIComponent(x.serial)+'" target="_blank" rel="noopener">▶ Ouvrir Android</a></div>';
+      '<a class="btn-open stream-link" data-serial="'+x.serial+'" href="#" target="_blank" rel="noopener">▶ Ouvrir Android</a></div>';
     }).join('');
+    refreshLinks();
   }catch(e){}
 }
-setInterval(refresh,4000);
+setInterval(refresh, 4000);
 </script></body></html>`;
 }
 
@@ -153,7 +300,7 @@ async function handle(req, res) {
     try {
       const devices = await listDevices();
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ devices, port: P.port }));
+      res.end(JSON.stringify({ devices, port: P.port, quality: defaultQuality() }));
     } catch (e) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: e.message, devices: [] }));
@@ -175,12 +322,11 @@ async function handle(req, res) {
     return;
   }
 
-  // Page portail
   try {
     const devices = await listDevices();
     const selfUrl = `http://${host}/`;
     const qrDataUrl = await QRCode.toDataURL(selfUrl, { margin: 1, width: 360 }).catch(() => '');
-    const html = portalPage(host, devices, qrDataUrl, !!(clientApkPath && fs.existsSync(clientApkPath)));
+    const html = portalPage(host, devices, qrDataUrl, !!(clientApkPath && fs.existsSync(clientApkPath)), defaultQuality(), url.searchParams.get('q'));
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(html);
   } catch (e) {
@@ -194,10 +340,7 @@ function start() {
     if (server) return resolve(server.address());
     server = http.createServer((req, res) => { handle(req, res).catch((e) => { try { res.writeHead(500); res.end(String(e)); } catch {} }); });
     server.on('error', reject);
-    server.listen(P.portalPort, '0.0.0.0', () => {
-      const addr = server.address();
-      resolve(addr);
-    });
+    server.listen(P.portalPort, '0.0.0.0', () => resolve(server.address()));
   });
 }
 
@@ -209,4 +352,4 @@ function stop() {
   });
 }
 
-module.exports = { start, stop, listDevices, setClientApkPath };
+module.exports = { start, stop, listDevices, setClientApkPath, qualityQuery, PRESETS };

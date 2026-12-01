@@ -173,3 +173,23 @@ code { background: rgba(255,255,255,.1); padding: 1px 6px; border-radius: 6px; f
 .mini.un { background: rgba(239,83,80,.22); }
 ul { padding-left: 20px; line-height: 1.8; font-size: 14px; color: #cdd5f2; }
 p { line-height: 1.65; font-size: 14.5px; color: #cdd5f2; }
+
+/* ---- Réglages ---- */
+.presets { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.preset { padding: 9px 16px; border-radius: 999px; border: 1px solid var(--line, rgba(255,255,255,.14)); background: rgba(255,255,255,.06); color: var(--txt,#fff); cursor: pointer; font-size: 13px; }
+.preset.on { background: var(--acc, #00897b); border-color: var(--acc, #00897b); font-weight: 700; }
+.sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin-top: 6px; }
+@media (max-width: 640px) { .sliders { grid-template-columns: 1fr; } }
+.sliders label { font-size: 12px; color: var(--muted, #ffffff88); display: block; margin-bottom: 3px; }
+.sliders input { width: 100%; accent-color: var(--acc, #00897b); }
+.sliders .val { color: var(--txt, #fff); font-weight: 600; }
+.hidden { display: none !important; }
+
+/* ---- Écran de fermeture (type Steam) ---- */
+#closing-overlay { position: fixed; inset: 0; z-index: 9999; background: #0a0e1a; display: flex; align-items: center; justify-content: center; }
+.closing-box { text-align: center; color: #fff; }
+.closing-box .logo { font-size: 64px; }
+.closing-title { font-size: 26px; font-weight: 700; margin-top: 14px; }
+.closing-sub { color: #ffffff88; font-size: 13px; margin-top: 6px; }
+.spinner { width: 34px; height: 34px; margin: 22px auto 0; border-radius: 50%; border: 3px solid rgba(255,255,255,.15); border-top-color: #00897b; animation: dwspin 0.8s linear infinite; }
+@keyframes dwspin { to { transform: rotate(360deg); } }

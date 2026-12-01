@@ -5,7 +5,7 @@ const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const QRCode = require('qrcode');
-const { P, ensureDirs, loadState } = require('./paths');
+const { P, ensureDirs, loadState, saveState } = require('./paths');
 const { runBenchmark } = require('./benchmark');
 const { recommend, verdict } = require('./recommend');
 const installer = require('./installer');
@@ -47,6 +47,15 @@ if (process.argv.includes('--check-update')) {
 
 ensureDirs();
 let win = null;
+let currentPage = 'dashboard';
+let quitting = false;
+
+const DEFAULT_SETTINGS = {
+  quality: { preset: 'auto' },   // auto | haute | latence | manuel + vBitrate/vMaxFps/vMaxSize/vIFrame/vCodec
+  emulatorAudio: true,           // son de l'Android sur cet ordinateur
+  autoResume: false,             // redémarrer Android automatiquement au lancement
+  lastPage: 'dashboard',
+};
 
 function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -80,6 +89,21 @@ app.whenReady().then(() => {
     webPortal.start().then(() => log('🌐 Portail web disponible sur le port ' + P.portalPort));
   } catch (e) { log('⚠ Portail web indisponible : ' + e.message); }
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  // Reprise automatique d'Android si demandé dans les réglages (persistance « comme Steam »)
+  try {
+    const st = loadState();
+    const s = { ...DEFAULT_SETTINGS, ...(st.settings || {}) };
+    if (s.autoResume && st.avd) {
+      setTimeout(async () => {
+        try {
+          log('🔁 Reprise automatique d\'Android (réglage activé) …');
+          await emu.startEmulator(log);
+          await emu.startServer(log);
+          send('emu:auto-started', await emu.status());
+        } catch (e) { log('⚠ Reprise auto impossible : ' + e.message); }
+      }, 3000);
+    }
+  } catch {}
   // Vérification silencieuse des mises à jour 20 s après le lancement (app packagée seulement)
   if (app.isPackaged) {
     setTimeout(async () => {
@@ -91,7 +115,15 @@ app.whenReady().then(() => {
   }
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('before-quit', () => { webPortal.stop(); });
+// Écran de fermeture « Fermeture de DroidWeb… » + sauvegarde de l'état (persistance stockage)
+app.on('before-quit', (e) => {
+  if (quitting) { webPortal.stop(); return; }
+  e.preventDefault();
+  quitting = true;
+  try { saveState({ lastPage: currentPage, closedAt: new Date().toISOString() }); } catch {}
+  send('app:closing');
+  setTimeout(() => { try { webPortal.stop(); } catch {} app.exit(0); }, 1700);
+});
 
 // ---------- IPC ----------
 ipcMain.handle('benchmark:run', async () => {
@@ -139,6 +171,19 @@ ipcMain.handle('emu:openBrowser', async () => {
 });
 
 // ---------- Portail web (accès navigateur) ----------
+// ---------- Réglages persistants (stockage) ----------
+ipcMain.handle('settings:get', () => {
+  const st = loadState();
+  return { ...DEFAULT_SETTINGS, ...(st.settings || {}), avd: st.avd || null };
+});
+ipcMain.handle('settings:save', (ev, patch) => {
+  const st = loadState();
+  const settings = { ...DEFAULT_SETTINGS, ...(st.settings || {}), ...(patch || {}) };
+  saveState({ settings });
+  return settings;
+});
+ipcMain.handle('ui:page', (ev, page) => { currentPage = page || 'dashboard'; });
+
 ipcMain.handle('portal:info', async () => {
   const ip = emu.lanIP();
   const url = `http://${ip || 'localhost'}:${P.portalPort}/`;

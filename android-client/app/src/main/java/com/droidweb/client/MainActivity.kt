@@ -2,13 +2,36 @@ package com.droidweb.client
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.droidweb.client.ui.theme.DroidWebTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,12 +53,45 @@ sealed class Screen {
 @Composable
 fun App() {
     var screen by remember { mutableStateOf<Screen>(Screen.Connect) }
-    when (val s = screen) {
-        is Screen.Connect -> ConnectScreen(
-            onConnect = { url -> screen = Screen.Player(url) },
-            onBench = { screen = Screen.Bench }
-        )
-        is Screen.Player -> PlayerScreen(url = s.url, onExit = { screen = Screen.Connect })
-        is Screen.Bench -> BenchScreen(onBack = { screen = Screen.Connect })
+    var closing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val activity = LocalContext.current as ComponentActivity
+
+    // Écran de fermeture « Fermeture de DroidWeb… » + sauvegarde (préférences déjà persistées)
+    BackHandler(enabled = !closing) {
+        closing = true
+        scope.launch {
+            delay(1200)
+            activity.finish()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        when (val s = screen) {
+            is Screen.Connect -> ConnectScreen(
+                onConnect = { url -> screen = Screen.Player(url) },
+                onBench = { screen = Screen.Bench }
+            )
+            is Screen.Player -> PlayerScreen(url = s.url, onExit = { screen = Screen.Connect })
+            is Screen.Bench -> BenchScreen(onBack = { screen = Screen.Connect })
+        }
+        if (closing) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF0A0E1A)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.Smartphone, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(14.dp))
+                    Text("Fermeture de DroidWeb…", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Spacer(Modifier.height(6.dp))
+                    Text("Sauvegarde de votre session…", fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f))
+                    Spacer(Modifier.height(22.dp))
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
     }
 }

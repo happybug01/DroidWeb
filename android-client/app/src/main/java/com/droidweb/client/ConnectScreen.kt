@@ -57,6 +57,9 @@ import java.net.NetworkInterface
 import java.net.Socket
 
 private const val PORT = 8000
+private const val PORTAL_PORT = 8001
+
+private val Q_PRESETS = listOf("auto" to "🤖 Auto", "haute" to "✨ Haute qualité", "latence" to "⚡ Faible latence")
 
 private fun localIpv4(): String? {
     try {
@@ -78,14 +81,16 @@ private fun scanNetwork(onProgress: (Int) -> Unit): List<String> = run {
     val ip = localIpv4() ?: return emptyList()
     val prefix = ip.substringBeforeLast('.')
     val found = mutableListOf<String>()
-    val jobs = (1..254).map { i ->
-        Thread {
-            try {
-                val s = Socket()
-                s.connect(InetSocketAddress("$prefix.$i", PORT), 120)
-                s.close()
-                synchronized(found) { found.add("$prefix.$i:$PORT") }
-            } catch (_: Exception) {}
+    val jobs = (1..254).flatMap { i ->
+        listOf(PORT, PORTAL_PORT).map { port ->
+            Thread {
+                try {
+                    val s = Socket()
+                    s.connect(InetSocketAddress("$prefix.$i", port), 120)
+                    s.close()
+                    synchronized(found) { found.add("$prefix.$i:$port") }
+                } catch (_: Exception) {}
+            }
         }
     }
     var started = 0
@@ -103,6 +108,7 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("droidweb", Context.MODE_PRIVATE) }
     var server by remember { mutableStateOf(prefs.getString("server", "") ?: "") }
+    var qpreset by remember { mutableStateOf(prefs.getString("qpreset", "auto") ?: "auto") }
     var scanning by remember { mutableStateOf(false) }
     var scanProgress by remember { mutableStateOf(0) }
     var found by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -162,7 +168,12 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit) {
                     Button(
                         onClick = {
                             val s = server.trim().removePrefix("http://").removeSuffix("/")
-                            if (s.isNotBlank()) onConnect("http://$s")
+                            if (s.isNotBlank()) {
+                                prefs.edit().putString("server", s).putString("qpreset", qpreset).apply()
+                                // Ouvre le portail (8001) quand c'est le port ws-scrcpy (8000) saisi
+                                val portal = if (s.endsWith(":$PORT")) s.replace(":$PORT", ":$PORTAL_PORT") else s
+                                onConnect("http://$portal/?q=$qpreset")
+                            }
                         },
                         modifier = Modifier.fillMaxWidth().height(50.dp),
                         enabled = server.isNotBlank()
@@ -170,6 +181,20 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit) {
                         Icon(Icons.Default.QrCode, null)
                         Spacer(Modifier.width(8.dp))
                         Text("SE CONNECTER", fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Qualité vidéo (mémorisée) :", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Q_PRESETS.forEach { (key, label) ->
+                            OutlinedButton(
+                                onClick = { qpreset = key; prefs.edit().putString("qpreset", key).apply() },
+                                modifier = Modifier.weight(1f).height(40.dp),
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Text(label, fontSize = 11.sp, color = if (qpreset == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                            }
+                        }
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

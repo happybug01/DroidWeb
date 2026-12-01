@@ -6,15 +6,16 @@ const fmtGB = (n) => (n === null || n === undefined ? '?' : n.toFixed(1).replace
 const fmtSize = (b) => (b > 1e6 ? (b / 1e6).toFixed(1) + ' Mo' : (b / 1e3).toFixed(0) + ' Ko');
 
 // ---------- Navigation ----------
-$$('.nav').forEach((b) => b.addEventListener('click', () => {
-  $$('.nav').forEach((x) => x.classList.remove('active'));
-  $$('.page').forEach((x) => x.classList.remove('active'));
-  b.classList.add('active');
-  $('#page-' + b.dataset.page).classList.add('active');
-  if (b.dataset.page === 'emulator') refreshEmu();
-  if (b.dataset.page === 'portal') refreshPortal();
-  if (b.dataset.page === 'apks') { refreshApks(); refreshApps(); }
-}));
+function showPage(name) {
+  $$('.nav').forEach((x) => x.classList.toggle('active', x.dataset.page === name));
+  $$('.page').forEach((x) => x.classList.toggle('active', x.id === 'page-' + name));
+  window.droid.uiPage(name);
+  if (name === 'emulator') refreshEmu();
+  if (name === 'portal') refreshPortal();
+  if (name === 'apks') { refreshApks(); refreshApps(); }
+  if (name === 'settings') refreshSettings();
+}
+$$('.nav').forEach((b) => b.addEventListener('click', () => showPage(b.dataset.page)));
 
 // ---------- Logs ----------
 function appendLog(el, msg) {
@@ -254,6 +255,47 @@ $('#btn-install-client').addEventListener('click', async () => {
 $('#btn-logs-emu').addEventListener('click', async () => { $('#help-log').textContent = await window.droid.logsTail('emulator.err.log') || await window.droid.logsTail('emulator.log'); });
 $('#btn-logs-ws').addEventListener('click', async () => { $('#help-log').textContent = await window.droid.logsTail('ws.err.log') || await window.droid.logsTail('ws.log'); });
 
+// ---------- Réglages (persistants, stockage disque) ----------
+let currentSettings = null;
+async function refreshSettings() {
+  try {
+    currentSettings = await window.droid.settingsGet();
+    const q = currentSettings.quality || { preset: 'auto' };
+    $$('#q-presets .preset').forEach((b) => b.classList.toggle('on', b.dataset.preset === q.preset));
+    $('#q-sliders').classList.toggle('hidden', q.preset !== 'manuel');
+    $('#qvBitrate').value = q.vBitrate || 8; $('#qv-vBitrate').textContent = q.vBitrate || 8;
+    $('#qvMaxFps').value = q.vMaxFps || 60; $('#qv-vMaxFps').textContent = q.vMaxFps || 60;
+    $('#qvMaxSize').value = q.vMaxSize || 1920; $('#qv-vMaxSize').textContent = q.vMaxSize || 1920;
+    $('#qvIFrame').value = q.vIFrame || 5; $('#qv-vIFrame').textContent = q.vIFrame || 5;
+    $('#set-audio').checked = currentSettings.emulatorAudio !== false;
+    $('#set-autoresume').checked = !!currentSettings.autoResume;
+  } catch (e) {}
+}
+async function saveSettings(patch) {
+  currentSettings = await window.droid.settingsSave(patch);
+}
+$$('#q-presets .preset').forEach((b) => b.addEventListener('click', async () => {
+  const quality = { ...(currentSettings?.quality || {}), preset: b.dataset.preset };
+  $$('#q-presets .preset').forEach((x) => x.classList.toggle('on', x === b));
+  $('#q-sliders').classList.toggle('hidden', quality.preset !== 'manuel');
+  await saveSettings({ quality });
+}));
+[['qvBitrate', 'vBitrate'], ['qvMaxFps', 'vMaxFps'], ['qvMaxSize', 'vMaxSize'], ['qvIFrame', 'vIFrame']].forEach(([id, key]) => {
+  $('#' + id).addEventListener('input', async (e) => {
+    $('#qv-' + key).textContent = e.target.value;
+    const quality = { ...(currentSettings?.quality || {}), preset: 'manuel', [key]: parseInt(e.target.value, 10) };
+    $$('#q-presets .preset').forEach((x) => x.classList.toggle('on', x.dataset.preset === 'manuel'));
+    $('#q-sliders').classList.remove('hidden');
+    await saveSettings({ quality });
+  });
+});
+$('#set-audio').addEventListener('change', (e) => saveSettings({ emulatorAudio: e.target.checked }));
+$('#set-autoresume').addEventListener('change', (e) => saveSettings({ autoResume: e.target.checked }));
+
+// Écran de fermeture « Fermeture de DroidWeb… » (sauvegarde avant de quitter)
+window.droid.onClosing(() => { $('#closing-overlay').classList.remove('hidden'); });
+window.droid.onEmuAutoStarted(() => { refreshEmu(); refreshPortal(); });
+
 // ---------- Mise à jour intégrée ----------
 let pendingUpdate = null;
 async function checkUpdate(silent) {
@@ -308,3 +350,9 @@ runBench();
 refreshEmu();
 refreshPortal();
 checkUpdate(true);
+(async () => { // restaure la dernière page ouverte (persistance)
+  try {
+    const s = await window.droid.settingsGet();
+    if (s.lastPage && document.getElementById('page-' + s.lastPage)) showPage(s.lastPage);
+  } catch {}
+})();

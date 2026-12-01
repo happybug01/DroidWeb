@@ -68,7 +68,10 @@ async function startEmulator(log = () => {}) {
 
   await adb(['start-server']);
   log('🚀 Lancement d\'Android (1 à 3 min au premier démarrage) ...');
-  const args = ['-avd', st.avd, '-no-window', '-no-snapshot', '-no-audio', '-gpu', 'swiftshader_indirect'];
+  const st2 = loadState();
+  const audioOn = !(st2.settings && st2.settings.emulatorAudio === false);
+  const args = ['-avd', st.avd, '-no-window', '-no-snapshot', ...(audioOn ? [] : ['-no-audio']), '-gpu', 'swiftshader_indirect'];
+  if (audioOn) log('🔊 Son de l\'Android activé sur cet ordinateur.');
   const child = spawn(emuBin(), args, { env: envWithTools(), detached: process.platform !== 'win32', stdio: ['ignore', fs.openSync(path.join(P.logs, 'emulator.log'), 'a'), fs.openSync(path.join(P.logs, 'emulator.err.log'), 'a')] });
   if (process.platform !== 'win32') child.unref();
   running.emulator = child;
