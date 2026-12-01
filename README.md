@@ -1,105 +1,74 @@
 # 🤖 DroidWeb
 
-**Le vrai Android sur votre ordinateur, piloté depuis votre téléphone, tablette ou navigateur.**
+[![Dernière version](https://img.shields.io/github/v/release/happybug01/DroidWeb?label=derni%C3%A8re%20version)](https://github.com/happybug01/DroidWeb/releases/latest)
 
-DroidWeb installe l'émulateur Android officiel de Google (le vrai système Android, virtualisé — pas une simulation), le diffuse en vidéo sur votre réseau local via **ws-scrcpy**, et vous permet de le piloter à distance.
+**Le vrai Android sur votre ordinateur, piloté depuis votre téléphone, tablette ou navigateur — en toute sécurité.**
+
+DroidWeb installe l'émulateur Android officiel de Google (le vrai système Android, virtualisé — pas une simulation), le diffuse en vidéo sur votre réseau local, et vous permet de le piloter à distance depuis n'importe quel appareil du même Wi-Fi.
 
 ```
 ┌────────────────────────────┐   flux vidéo + tactile   ┌──────────────────────────┐
 │  VOTRE ORDINATEUR          │ ───────────────────────▶ │  Navigateur / app client │
 │  Émulateur Android (vrai)  │ ◀─────────────────────── │  (téléphone, tablette…)  │
-│  + interface web :8000     │      clics / clavier     │                          │
+│  + portail sécurisé :8001  │   (HTTPS + token + QR)   │                          │
 └────────────────────────────┘                          └──────────────────────────┘
 ```
 
-## ✨ Fonctionnalités
+## ⬇️ Télécharger (toujours la dernière version)
 
-- **📊 Diagnostic de la machine** : calcul CPU, RAM, disque, virtualisation matérielle (VT-x/AMD-V, KVM, Hypervisor.framework), puis **recommandation par version d'Android** : ✅ recommandé / ⚠️ possible mais lent / ❌ trop gourmand / 🚫 indisponible, avec les raisons.
-- **🗓️ Plage supportée : Android 9 (API 28) → Android 16 (API 36)**, sur toutes les plateformes (Mac Apple Silicon en arm64-v8a, Intel/AMD en x86_64), avec ou sans services Google. Vérifié contre le dépôt Google : images arm64-v8a de l'API 21 à 36, `google_apis_playstore` de l'API 28 à 36. L'installateur replie automatiquement le canal d'image si besoin.
-- **⬇️ Installation en un clic** : JDK 17, Node.js, outils Android Google, image système, appareil virtuel, interface web — tout est téléchargé automatiquement (~4 Go au premier lancement).
-- **🔒 Services Google optionnels** : image « Google APIs + Play Store », « Google APIs seules », ou **AOSP sans Google** (plus léger et privé), avec préinstallation facultative de **F-Droid** et **Aurora Store**.
-- **📦 Gestionnaire d'APK** : glissez-déposez des `.apk`, ils s'installent dans Android (`adb install`), avec liste des applis installées, lancement et désinstallation en un clic.
-- **▶️ Pilotage à distance** : QR code + adresse LAN, page d'accueil, ouverture dans le navigateur.
-- **📱 App Android « DroidWeb Client »** (dans `android-client/`) : connexion en un appui, **scan automatique du réseau**, lecteur plein écran, et **tests de puissance** de l'appareil.
+| Plateforme | Lien direct |
+|---|---|
+| **macOS Apple Silicon (M1–M4)** | [DroidWeb-mac-arm64.dmg](https://github.com/happybug01/DroidWeb/releases/latest/download/DroidWeb-mac-arm64.dmg) |
+| macOS Intel | [DroidWeb-mac-x64.dmg](https://github.com/happybug01/DroidWeb/releases/latest/download/DroidWeb-mac-x64.dmg) |
+| **Windows x64** | [DroidWeb-win-x64.exe](https://github.com/happybug01/DroidWeb/releases/latest/download/DroidWeb-win-x64.exe) |
+| Linux x64 | [DroidWeb-linux-x64.AppImage](https://github.com/happybug01/DroidWeb/releases/latest/download/DroidWeb-linux-x64.AppImage) |
+| **Android (app client)** | [DroidWeb-Client.apk](https://github.com/happybug01/DroidWeb/releases/latest/download/DroidWeb-Client.apk) |
 
-## 🖥️ Exécutables
+Tous les fichiers : https://github.com/happybug01/DroidWeb/releases/latest — l'empreinte **SHA-256 de l'APK** est dans les notes de chaque release (vérifiez avec `shasum -a 256 DroidWeb-Client.apk`).
 
-Compiler depuis les sources (Node 20 requis) :
+## ✨ Fonctionnalités (v1.4.x)
+
+- **📊 Diagnostic de la machine** : CPU, RAM, disque, virtualisation (VT-x/AMD-V, KVM, Hypervisor.framework) → **recommandation par version d'Android** ✅ recommandé / ⚠️ possible / ❌ trop gourmand, avec les raisons.
+- **🗓️ Android 9 (API 28) → Android 16 (API 36)**, avec ou sans Google (AOSP) + alternatives préinstallables (F-Droid, Aurora Store). **Sélecteur de version** dans l'app : plusieurs versions installées, vous choisissez laquelle lancer.
+- **⬇️ Installation automatique** (~4 Go au premier lancement) : JDK 17, Node, outils Android, image système, appareil virtuel, interface web.
+- **📦 Gestionnaire d'APK** : glissez-déposez des `.apk` → installés dans Android, lancement/désinstallation en un clic.
+- **🔐 Sécurité entre l'ordinateur et les clients** : portail en **HTTPS** (certificat auto-signé DroidWeb) + **token d'appairage** (refus 403 sans token, sur le portail **et** sur ws-scrcpy) + **QR d'appairage** {url, token, empreinte SHA-256} affiché dans l'app PC + **certificat épinglé (pinning)** dans l'app Android — un faux serveur est refusé.
+- **🌐 Portail navigateur** (`:8001`) : liste des Android actifs, ouverture en un clic, QR code, téléchargement de l'APK client, **réglages qualité/latence** (🤖 auto / ✨ haute qualité / ⚡ faible latence / 🛠 manuel : débit, fps, résolution, image-clé), reprise de la dernière session — mémorisés sur chaque appareil.
+- **🔊 Audio sur l'appareil qui regarde** (pas sur l'ordinateur) : pont audio via BlackHole (Mac) → WebSocket → navigateur/téléphone, volume + décalage image/son réglables ; **micro du téléphone → Android** (bouton 🎤). Le casque Bluetooth du téléphone est utilisé automatiquement.
+- **📱 App Android « DroidWeb Client »** : écrans natifs (connexion, réglages, tests de puissance), **scan du QR d'appairage**, connexion chiffrée épinglée, **mise à jour automatique** (télécharge + ouvre l'installateur tout seul), texte clair « ✔ Dernière version installée ».
+- **💾 Persistance** : quitter l'app affiche « Fermeture de DroidWeb… » pendant la sauvegarde disque ; au prochain lancement tout est restauré (dernier onglet, réglages, « reprendre Android automatiquement » en option). L'Android émulé conserve toujours ses données.
+- **🔄 Mises à jour intégrées** (jamais forcées) sur PC et Android : l'app se remplace toute seule depuis la dernière release GitHub.
+
+## 🖥️ Compiler depuis les sources
 
 ```bash
 npm install
-npm run dist:mac      # .dmg + .zip (macOS)
-npm run dist:win      # .zip + portable (Windows)
-npm run dist:linux    # AppImage + .zip (Linux)
+npx electron-builder --mac            # .dmg + .zip
+npx electron-builder --win            # .exe + .zip
+npx electron-builder --linux          # AppImage + .zip
 ```
 
-L'APK client embarquée dans l'app est compilée depuis `android-client/` :
+APK client (depuis `android-client/`) : `gradle :app:assembleRelease` → `app/build/outputs/apk/release/app-release.apk` (signé avec la clé du projet).
+
+## 🚀 Publier une nouvelle version
 
 ```bash
-python3 tools/generate_icons.py     # régénère les icônes PNG (au premier clone)
-cd android-client
-gradle :app:assembleRelease   # → app/build/outputs/apk/release/app-release.apk
+./scripts/publish-release.sh v1.4.2   # crée la release + upload les 10 binaires
+# → https://github.com/happybug01/DroidWeb/releases/tag/v1.4.2
 ```
 
-## 🚀 Publier une version sur GitHub
-
-Les binaires (~2,9 Go) vont dans une **Release GitHub** (téléchargeable sur n'importe quel appareil) :
+## 🧪 Test rapide sans interface
 
 ```bash
-brew install gh && gh auth login
-./scripts/publier.sh v1.0.0
-# → https://github.com/happybug01/DroidWeb/releases/tag/v1.0.0
-```
-
-## 🧪 Test rapide du diagnostic sans interface
-
-```bash
-npm run benchmark     # imprime le benchmark + les recommandations en JSON
-```
-
-## 📁 Arborescence
-
-```
-DroidWeb/
-├── package.json            # app Electron + config electron-builder
-├── src/main/               # processus principal (Node)
-│   ├── benchmark.js        #   diagnostic machine (CPU/RAM/disque/virtualisation)
-│   ├── recommend.js        #   moteur de recommandation Android 7.1 → 14
-│   ├── installer.js        #   téléchargement + installation SDK/AVD/ws-scrcpy
-│   ├── emulatorControl.js  #   start/stop émulateur + serveur web + QR
-│   ├── apkManager.js       #   dépôt, installation, lancement des APK
-│   ├── main.js / preload.js / cli.js
-├── src/renderer/           # interface graphique (HTML/CSS/JS, français)
-├── android-client/         # app Android Kotlin/Compose (DroidWeb Client)
-└── assets/                 # icônes
-```
-
-Tout ce qui tourne ensuite vit **sur votre machine** (`~/DroidWeb/`) : images Android, AVD, APK déposés, journaux (`~/DroidWeb/logs/`).
-
-## 🔄 Mises à jour (optionnelles, jamais forcées)
-
-- **App bureau (v1.1.0+)** : bouton 🔄 dans la barre latérale + vérification auto 20 s après le lancement. L'app télécharge uniquement le binaire de sa plateforme depuis la dernière release GitHub, se remplace à la fermeture et se relance.
-- **Android (APK)** : bouton « 🔄 Vérifier les mises à jour » → télécharge le nouvel APK et ouvre l'installateur.
-- **iOS (IPA)** : bouton « 🔄 Vérifier les mises à jour » → ouvre la page de la release (iOS interdit l'auto-installation d'un .ipa ; réinstallez via Xcode/Finder).
-- **macOS non signé** : l'app est signée « ad-hoc » à la compilation. Si Gatekeeper bloque quand même (fichier téléchargé avec l'attribut de quarantaine), lancez `scripts/debloquer.command` (ou `xattr -dr com.apple.quarantine DroidWeb.app`).
-
-## 📱 Client iOS
-
-Projet Swift dans `ios-client/` (même fonctions que l'APK : connexion, scan réseau, WebView).
-Build du `.ipa` (compte Apple **gratuit** OK — signature development, 7 jours / 3 appareils) :
-
-```bash
-# 1. une fois : ouvrir Xcode > Settings > Accounts, ajouter l'Apple ID (voituretrains@icloud.com)
-# 2. une fois : sudo xcodebuild -license accept
-cd ios-client && ./build-ipa.sh   # → ../DroidWeb-Client.ipa
+tools/node/bin/node src/main/cli.js --benchmark
 ```
 
 ## ⚠️ Limites honnêtes
 
-- Premier lancement : ~4 Go téléchargés, 10–30 min. Ensuite, démarrage en ~30 s.
-- Latence vidéo : 30–80 ms en local (bien pour les apps, limite pour les jeux compétitifs).
-- Pas de SIM : ni SMS ni appels.
-- Mac Apple Silicon : seules les images ARM64 (Android 9+) sont disponibles — le diagnostic le signale.
-- Linux sans KVM : l'émulateur refusera de démarrer — le diagnostic le détecte avant installation.
+- Premier lancement : ~4 Go, 10–30 min. Ensuite ~30 s.
+- Latence vidéo : 30–80 ms en local.
+- Pas de SIM (ni SMS ni appels).
+- APK hors Play Store = avertissement Play Protect inévitable (vérifiez le SHA-256 des notes de release) → « Installer quand même ».
+- Le son sort sur l'appareil client via le pont audio (BlackHole requis sur Mac, déjà présent sur la plupart des Mac modernes).
 
 *Android est une marque de Google LLC. Projet personnel, fourni tel quel.*
