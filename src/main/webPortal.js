@@ -5,13 +5,35 @@
 // - reprise de la dernière session (dernier appareil utilisé)
 // - téléchargement de l'app DroidWeb Client (APK)
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
 const { WebSocketServer } = require('ws');
-const { P, loadState } = require('./paths');
+const { P, loadState, pairToken, certFingerprint } = require('./paths');
 const emu = require('./emulatorControl');
 const audioBridge = require('./audioBridge');
+
+function ensureCerts() {
+  // Certificat auto-signé embarqué (assets/certs) copié dans ~/DroidWeb/certs
+  fs.mkdirSync(P.certs, { recursive: true });
+  const srcDir = path.join(__dirname, '..', '..', 'assets', 'certs');
+  for (const f of ['cert.pem', 'key.pem']) {
+    const dst = path.join(P.certs, f);
+    if (!fs.existsSync(dst)) {
+      const src = path.join(srcDir, f);
+      if (fs.existsSync(src)) fs.copyFileSync(src, dst);
+    }
+  }
+  return fs.existsSync(path.join(P.certs, 'cert.pem')) && fs.existsSync(path.join(P.certs, 'key.pem'));
+}
+
+function checkToken(req, url) {
+  const required = pairToken();
+  if (!required) return true;
+  const t = url.searchParams.get('token') || req.headers['x-droidweb-token'];
+  return t === required;
+}
 
 let server = null;
 let clientApkPath = null;
@@ -93,9 +115,9 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function portalPage(host, devices, qrDataUrl, apkAvailable, defQuality, qParam) {
+function portalPage(host, devices, qrDataUrl, apkAvailable, defQuality, qParam, token) {
   const wsBase = `http://${host.split(':')[0]}:${P.port}`;
-  const selfUrl = `http://${host}/`;
+  const selfUrl = `https://${host}/?token=${token}`;
   const defQs = qualityQuery(defQuality);
   const defPreset = ['auto', 'haute', 'latence', 'manuel'].includes(qParam || '') ? qParam : '';
   const cards = devices.length
@@ -204,6 +226,7 @@ Si cette page est inaccessible depuis un autre appareil : même Wi-Fi requis, et
 var WS_BASE = ${JSON.stringify(wsBase)};
 var DEF_QS = ${JSON.stringify(defQs)};
 var DEF_PRESET = ${JSON.stringify(defPreset)};
+var TOKEN = ${JSON.stringify(token)};
 var u = document.getElementById('u');
 u.onclick = function(){ navigator.clipboard && navigator.clipboard.writeText(this.textContent); };
 
@@ -230,7 +253,7 @@ function qsFromQ(q){
 }
 function streamHref(serial){
   var q = savedQ();
-  var p = new URLSearchParams({action:'stream', udid:serial, player:pickPlayer(), ws:'ws://'+location.hostname+':${P.port}/?action=goog-device-list', fitToScreen:'1'});
+  var p = new URLSearchParams({action:'stream', udid:serial, player:pickPlayer(), ws:'ws://'+location.hostname+':${P.port}/?action=goog-device-list&token='+encodeURIComponent(TOKEN), fitToScreen:'1'});
   var qs = qsFromQ(q); if (qs) p.set('__dummy',''); // placeholder
   var extra = qs ? '&'+qs : '';
   var href = WS_BASE + '/#!' + p.toString().replace('__dummy=&','') + extra;
@@ -362,11 +385,25 @@ setInterval(refresh, 4000);
 
 async function handle(req, res) {
   const host = req.headers.host || `localhost:${P.portalPort}`;
-  const url = new URL(req.url, `http://${host}`);
+  const url = new URL(req.url, `https://${host}`);
 
   if (url.pathname === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('ok');
+    return;
+  }
+
+  // Sécurité : token d'appairage requis (affiché en QR dans l'app PC)
+  if (!checkToken(req, url)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('🔒 Token DroidWeb invalide. Scannez le QR code affiché dans l\'application DroidWeb sur l\'ordinateur.');
+    return;
+  }
+
+  if (url.pathname === '/api/pairinfo') {
+    const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ token: pairToken(), fp: certFingerprint(), port: P.portalPort, streamPort: P.port }));
     return;
   }
 
@@ -404,9 +441,10 @@ async function handle(req, res) {
 
   try {
     const devices = await listDevices();
-    const selfUrl = `http://${host}/`;
+    const token = pairToken();
+    const selfUrl = `https://${host}/?token=${token}`;
     const qrDataUrl = await QRCode.toDataURL(selfUrl, { margin: 1, width: 360 }).catch(() => '');
-    const html = portalPage(host, devices, qrDataUrl, !!(clientApkPath && fs.existsSync(clientApkPath)), defaultQuality(), url.searchParams.get('q'));
+    const html = portalPage(host, devices, qrDataUrl, !!(clientApkPath && fs.existsSync(clientApkPath)), defaultQuality(), url.searchParams.get('q'), token);
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(html);
   } catch (e) {
@@ -418,11 +456,18 @@ async function handle(req, res) {
 function start() {
   return new Promise((resolve, reject) => {
     if (server) return resolve(server.address());
-    server = http.createServer((req, res) => { handle(req, res).catch((e) => { try { res.writeHead(500); res.end(String(e)); } catch {} }); });
+    ensureCerts();
+    const useTls = fs.existsSync(path.join(P.certs, 'cert.pem')) && fs.existsSync(path.join(P.certs, 'key.pem'));
+    const onReq = (req, res) => { handle(req, res).catch((e) => { try { res.writeHead(500); res.end(String(e)); } catch {} }); };
+    server = useTls
+      ? https.createServer({ cert: fs.readFileSync(path.join(P.certs, 'cert.pem')), key: fs.readFileSync(path.join(P.certs, 'key.pem')) }, onReq)
+      : http.createServer(onReq);
     wssAudio = new WebSocketServer({ noServer: true });
     wssMic = new WebSocketServer({ noServer: true });
     server.on('upgrade', (req, socket, head) => {
-      const p = new URL(req.url, 'http://x').pathname;
+      const u = new URL(req.url, 'https://x');
+      if (!checkToken(req, u)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return; }
+      const p = u.pathname;
       if (p === '/audio') wssAudio.handleUpgrade(req, socket, head, (ws) => wssAudio.emit('connection', ws, req));
       else if (p === '/mic') wssMic.handleUpgrade(req, socket, head, (ws) => { audioBridge.attachMicSink(ws); wssMic.emit('connection', ws, req); });
       else socket.destroy();
@@ -431,7 +476,7 @@ function start() {
       for (const c of wssAudio.clients) if (c.readyState === 1) c.send(chunk);
     });
     server.on('error', reject);
-    server.listen(P.portalPort, '0.0.0.0', () => resolve(server.address()));
+    server.listen(P.portalPort, '0.0.0.0', () => resolve({ ...server.address(), tls: useTls }));
   });
 }
 

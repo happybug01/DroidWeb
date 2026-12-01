@@ -33,6 +33,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
+/** Empreinte SHA-256 (base64) du certificat présenté par le serveur HTTPS. */
+private fun serverFingerprint(pageUrl: String): String? {
+    return try {
+        val u = java.net.URL(pageUrl)
+        val port = if (u.port > 0) u.port else 443
+        val factory = javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory
+        (factory.createSocket(u.host, port) as javax.net.ssl.SSLSocket).use { s ->
+            s.startHandshake()
+            val cert = s.session.peerCertificates.firstOrNull() as? java.security.cert.X509Certificate ?: return null
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            "sha256/" + android.util.Base64.encodeToString(md.digest(cert.encoded), android.util.Base64.NO_WRAP)
+        }
+    } catch (_: Exception) { null }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,6 +72,20 @@ fun PlayerScreen(url: String, onExit: () -> Unit) {
                     if (u.startsWith("http://") || u.startsWith("https://")) { view?.loadUrl(u); return true }
                     Toast.makeText(ctx, "Lien externe bloqué : $u", Toast.LENGTH_SHORT).show()
                     return true
+                }
+                // Pinning du certificat : on n'accepte que l'empreinte SHA-256 connue (lue dans le QR d'appairage)
+                override fun onReceivedSslError(view: WebView?, handler: android.webkit.SslErrorHandler?, error: android.net.http.SslError?) {
+                    val expected = ctx.getSharedPreferences("droidweb", android.content.Context.MODE_PRIVATE).getString("fp", null)
+                    val actual = serverFingerprint(url)
+                    if (expected != null && actual != null && expected == actual) {
+                        handler?.proceed() // certificat = celui épinglé via le QR ✔
+                    } else if (expected == null) {
+                        handler?.proceed() // pas encore appairé : on accepte une fois
+                        Toast.makeText(ctx, "Certificat accepté (non épinglé). Scannez le QR pour sécuriser.", Toast.LENGTH_LONG).show()
+                    } else {
+                        handler?.cancel()
+                        Toast.makeText(ctx, "🔒 Certificat refusé : empreinte inconnue (attaque possible).", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
             webChromeClient = WebChromeClient()

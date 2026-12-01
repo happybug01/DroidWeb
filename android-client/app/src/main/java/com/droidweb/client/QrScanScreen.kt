@@ -1,0 +1,120 @@
+package com.droidweb.client
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.util.Size
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
+import java.util.concurrent.Executors
+
+/** Écran de scan du QR code d'appairage DroidWeb (JSON {url, token, fp}). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QrScanScreen(onResult: (String) -> Unit, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val hasCam = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    LaunchedEffect(Unit) {
+        if (!hasCam) {
+            (ctx as? androidx.activity.ComponentActivity)?.let {
+                androidx.core.app.ActivityCompat.requestPermissions(it, arrayOf(Manifest.permission.CAMERA), 42)
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Scanner le QR code DroidWeb") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") }
+                }
+            )
+        }
+    ) { pad ->
+        Box(modifier = Modifier.fillMaxSize().padding(pad).background(Color.Black)) {
+            if (hasCam) {
+                val previewView = remember { PreviewView(ctx) }
+                DisposableEffect(Unit) {
+                    val executor = Executors.newSingleThreadExecutor()
+                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                    cameraProviderFuture.addListener({
+                        val cameraProvider = cameraProviderFuture.get()
+                        val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                        val analysis = ImageAnalysis.Builder()
+                            .setTargetResolution(Size(1280, 720))
+                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                            .build()
+                        val scanner = BarcodeScanning.getClient()
+                        analysis.setAnalyzer(executor) { imageProxy ->
+                            val mediaImage = imageProxy.image
+                            if (mediaImage != null) {
+                                val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+                                scanner.process(image)
+                                    .addOnSuccessListener { barcodes ->
+                                        for (b in barcodes) {
+                                            if (b.valueType == Barcode.TYPE_TEXT) {
+                                                val raw = b.rawValue ?: continue
+                                                if (raw.contains("token") && raw.contains("http")) {
+                                                    onResult(raw)
+                                                    imageProxy.close()
+                                                    return@addOnSuccessListener
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .addOnCompleteListener { imageProxy.close() }
+                            } else {
+                                imageProxy.close()
+                            }
+                        }
+                        try {
+                            cameraProvider.unbindAll()
+                            cameraProvider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                        } catch (_: Exception) {}
+                    }, ContextCompat.getMainExecutor(ctx))
+                    onDispose {
+                        executor.shutdown()
+                        try { cameraProviderFuture.get().unbindAll() } catch (_: Exception) {}
+                    }
+                }
+                AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+            } else {
+                Text(
+                    "Autorisez la caméra pour scanner le QR code affiché dans l'application DroidWeb sur l'ordinateur.",
+                    color = Color.White, modifier = Modifier.padding(24.dp)
+                )
+            }
+        }
+    }
+}

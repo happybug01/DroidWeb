@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const net = require('net');
 const { spawn, execSync } = require('child_process');
-const { P, ensureDirs, loadState, saveState } = require('./paths');
+const { P, ensureDirs, loadState, saveState, pairToken } = require('./paths');
 const { toolPaths, envWithTools, run } = require('./installer');
 
 const running = { emulator: null, server: null };
@@ -130,9 +130,10 @@ async function startServer(log = () => {}) {
   // (évite le rebuild webpack à chaque démarrage) ; sinon retomber sur « npm start » à la racine.
   const distIndex = path.join(P.ws, 'dist', 'index.js');
   const useDist = fs.existsSync(distIndex);
+  const srvEnv = { ...envWithTools(), DROIDWEB_TOKEN: pairToken() };
   const child = useDist
-    ? spawn(path.join(toolPaths().nodeBin, process.platform === 'win32' ? 'node.exe' : 'node'), ['index.js'], { cwd: path.join(P.ws, 'dist'), env: envWithTools(), detached: process.platform !== 'win32', stdio: ['ignore', fs.openSync(path.join(P.logs, 'ws.log'), 'a'), fs.openSync(path.join(P.logs, 'ws.err.log'), 'a')] })
-    : spawn(path.join(toolPaths().nodeBin, npmCmd), ['start'], { cwd: P.ws, env: envWithTools(), detached: process.platform !== 'win32', stdio: ['ignore', fs.openSync(path.join(P.logs, 'ws.log'), 'a'), fs.openSync(path.join(P.logs, 'ws.err.log'), 'a')] });
+    ? spawn(path.join(toolPaths().nodeBin, process.platform === 'win32' ? 'node.exe' : 'node'), ['index.js'], { cwd: path.join(P.ws, 'dist'), env: srvEnv, detached: process.platform !== 'win32', stdio: ['ignore', fs.openSync(path.join(P.logs, 'ws.log'), 'a'), fs.openSync(path.join(P.logs, 'ws.err.log'), 'a')] })
+    : spawn(path.join(toolPaths().nodeBin, npmCmd), ['start'], { cwd: P.ws, env: srvEnv, detached: process.platform !== 'win32', stdio: ['ignore', fs.openSync(path.join(P.logs, 'ws.log'), 'a'), fs.openSync(path.join(P.logs, 'ws.err.log'), 'a')] });
   if (process.platform !== 'win32') child.unref();
   running.server = child;
   try { fs.writeFileSync(path.join(P.root, 'ws.pid'), String(child.pid)); } catch {}

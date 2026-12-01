@@ -199,10 +199,16 @@ ipcMain.handle('settings:save', (ev, patch) => {
 ipcMain.handle('ui:page', (ev, page) => { currentPage = page || 'dashboard'; });
 
 ipcMain.handle('portal:info', async () => {
+  const { pairToken, certFingerprint } = require('./paths');
   const ip = emu.lanIP();
-  const url = `http://${ip || 'localhost'}:${P.portalPort}/`;
+  const token = pairToken();
+  const fp = certFingerprint();
+  const url = `https://${ip || 'localhost'}:${P.portalPort}/?token=${token}`;
   const qrData = await QRCode.toDataURL(url, { margin: 1, width: 260 }).catch(() => null);
-  return { url, localUrl: `http://localhost:${P.portalPort}/`, port: P.portalPort, ip, qrData };
+  // QR d'appairage complet pour l'app mobile : JSON {url, token, fp}
+  const pairPayload = JSON.stringify({ url, token, fp, v: 1 });
+  const pairQr = await QRCode.toDataURL(pairPayload, { margin: 1, width: 300 }).catch(() => null);
+  return { url, localUrl: `https://localhost:${P.portalPort}/?token=${token}`, port: P.portalPort, ip, qrData, token, fp, pairQr, pairPayload };
 });
 ipcMain.handle('portal:devices', () => webPortal.listDevices());
 ipcMain.handle('portal:open', async () => {

@@ -19,7 +19,27 @@ const P = {
   avdHome: path.join(os.homedir(), '.android', 'avd'),
   port: 8000,
   portalPort: 8001,
+  certs: path.join(ROOT, 'certs'),
 };
+
+function pairToken() {
+  const s = loadState();
+  if (s.pairToken) return s.pairToken;
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let t = '';
+  for (let i = 0; i < 10; i++) t += chars[Math.floor(Math.random() * chars.length)];
+  saveState({ pairToken: t });
+  return t;
+}
+
+function certFingerprint() {
+  // SHA-256 du certificat DER (pour le pinning côté client mobile)
+  try {
+    const { execSync } = require('child_process');
+    const out = execSync(`openssl x509 -in "${path.join(P.certs, 'cert.pem')}" -outform DER | openssl dgst -sha256 -binary | openssl base64`, { encoding: 'utf8' });
+    return 'sha256/' + out.trim();
+  } catch { return null; }
+}
 
 function ensureDirs() {
   for (const d of [P.root, P.sdk, P.apks, P.logs, P.avdHome]) {
@@ -36,4 +56,4 @@ function saveState(patch) {
   return s;
 }
 
-module.exports = { P, ensureDirs, loadState, saveState, ROOT };
+module.exports = { P, ensureDirs, loadState, saveState, ROOT, pairToken, certFingerprint };

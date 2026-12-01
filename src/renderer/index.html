@@ -145,12 +145,23 @@
       <h1>Accéder à Android depuis un navigateur</h1>
       <p class="lead">L'application ouvre un <b>portail web</b> sur cet ordinateur (port 8001). Depuis n'importe quel appareil du même Wi-Fi (téléphone, tablette, autre PC), ouvrez cette adresse dans un navigateur : vous y voyez les Android actifs et vous pouvez les piloter directement.</p>
       <div class="card">
+        <h3>🔐 Appairage sécurisé (QR code)</h3>
+        <div class="qr-flex">
+          <img id="portal-pair-qr" width="220" height="220" alt="QR d'appairage">
+          <div>
+            <p class="hint">Scannez ce QR code avec l'application <b>DroidWeb Client</b> sur le téléphone (bouton « Scanner le QR ») : il contient l'adresse chiffrée (HTTPS), le <b>token d'appairage</b> et l'<b>empreinte du certificat</b> épinglé. Sans ce QR, aucun appareil du réseau ne peut ouvrir le portail ni l'Android.</p>
+            <div class="url-box" id="portal-pair-payload">…</div>
+            <p class="hint">Token : <code id="portal-token"></code> · Certificat : <code id="portal-fp"></code></p>
+          </div>
+        </div>
+      </div>
+      <div class="card">
         <h3>Adresse du portail</h3>
         <div class="qr-flex">
           <img id="portal-qr" width="200" height="200" alt="QR code du portail">
           <div>
             <div class="url-box" id="portal-url">…</div>
-            <p class="hint">Scannez le QR code avec l'appareil photo d'un téléphone ou tablette, ou cliquez sur l'adresse pour la copier. Sur cet ordinateur : <code id="portal-local"></code></p>
+            <p class="hint">Le portail est servi en <b>HTTPS</b> (certificat auto-signé DroidWeb). Sur cet ordinateur : <code id="portal-local"></code> (première ouverture : cliquez « Avancé → Continuer »).</p>
             <div class="row-btns">
               <button class="btn primary" id="btn-portal-open">🌐 Ouvrir dans ce navigateur</button>
               <button class="btn ghost" id="btn-portal-copy">📋 Copier le lien</button>

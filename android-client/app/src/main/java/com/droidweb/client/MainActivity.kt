@@ -48,6 +48,7 @@ sealed class Screen {
     object Connect : Screen()
     data class Player(val url: String) : Screen()
     object Bench : Screen()
+    object QrScan : Screen()
 }
 
 @Composable
@@ -76,10 +77,28 @@ fun App() {
         when (val s = screen) {
             is Screen.Connect -> ConnectScreen(
                 onConnect = { url -> screen = Screen.Player(url) },
-                onBench = { screen = Screen.Bench }
+                onBench = { screen = Screen.Bench },
+                onScanQr = { screen = Screen.QrScan }
             )
             is Screen.Player -> PlayerScreen(url = s.url, onExit = { screen = Screen.Connect })
             is Screen.Bench -> BenchScreen(onBack = { screen = Screen.Connect })
+            is Screen.QrScan -> QrScanScreen(
+                onResult = { raw ->
+                    // QR d'appairage : JSON {url, token, fp}
+                    try {
+                        val obj = org.json.JSONObject(raw)
+                        val url = obj.getString("url")
+                        val token = obj.optString("token", "")
+                        val fp = obj.optString("fp", "")
+                        val u = java.net.URL(url)
+                        val hostPort = u.host + ":" + u.port
+                        ctx.getSharedPreferences("droidweb", android.content.Context.MODE_PRIVATE)
+                            .edit().putString("server", hostPort).putString("token", token).putString("fp", fp).apply()
+                    } catch (_: Exception) {}
+                    screen = Screen.Connect
+                },
+                onBack = { screen = Screen.Connect }
+            )
         }
         if (closing) {
             Box(

@@ -104,10 +104,11 @@ private fun scanNetwork(onProgress: (Int) -> Unit): List<String> = run {
 }
 
 @Composable
-fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit) {
+fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: () -> Unit = {}) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("droidweb", Context.MODE_PRIVATE) }
     var server by remember { mutableStateOf(prefs.getString("server", "") ?: "") }
+    var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
     var qpreset by remember { mutableStateOf(prefs.getString("qpreset", "auto") ?: "auto") }
     var scanning by remember { mutableStateOf(false) }
     var scanProgress by remember { mutableStateOf(0) }
@@ -167,12 +168,13 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit) {
                     Spacer(Modifier.height(14.dp))
                     Button(
                         onClick = {
-                            val s = server.trim().removePrefix("http://").removeSuffix("/")
+                            val s = server.trim().removePrefix("http://").removePrefix("https://").removeSuffix("/")
                             if (s.isNotBlank()) {
-                                prefs.edit().putString("server", s).putString("qpreset", qpreset).apply()
-                                // Ouvre le portail (8001) quand c'est le port ws-scrcpy (8000) saisi
+                                prefs.edit().putString("server", s).putString("token", token).putString("qpreset", qpreset).apply()
+                                // Portail sécurisé (8001, HTTPS + token) ; si 8000 saisi, on passe sur 8001
                                 val portal = if (s.endsWith(":$PORT")) s.replace(":$PORT", ":$PORTAL_PORT") else s
-                                onConnect("http://$portal/?q=$qpreset")
+                                val t = if (token.isNotBlank()) "&token=$token" else ""
+                                onConnect("https://$portal/?q=$qpreset$t")
                             }
                         },
                         modifier = Modifier.fillMaxWidth().height(50.dp),
@@ -181,6 +183,17 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit) {
                         Icon(Icons.Default.QrCode, null)
                         Spacer(Modifier.width(8.dp))
                         Text("SE CONNECTER", fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onScanQr,
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) {
+                        Text("📷 Scanner le QR code affiché sur l'ordinateur (appairage sécurisé)")
+                    }
+                    if (token.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("🔐 Appairé (token présent) — connexion chiffrée HTTPS + certificat épinglé.", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                     }
                     Spacer(Modifier.height(12.dp))
                     Text("Qualité vidéo (mémorisée) :", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -278,6 +291,12 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit) {
                 "L'ordinateur et ce téléphone doivent être sur le même Wi-Fi.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "DroidWeb Client v${BuildConfig.VERSION_NAME}",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.35f)
             )
         }
     }

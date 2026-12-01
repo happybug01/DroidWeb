@@ -164,6 +164,10 @@ async function refreshPortal() {
     $('#portal-url').textContent = info.url;
     $('#portal-local').textContent = info.localUrl;
     if (info.qrData) $('#portal-qr').src = info.qrData;
+    if (info.pairQr) $('#portal-pair-qr').src = info.pairQr;
+    $('#portal-pair-payload').textContent = info.pairPayload || '';
+    $('#portal-token').textContent = info.token || '';
+    $('#portal-fp').textContent = info.fp || '';
     const devs = await window.droid.portalDevices();
     const el = $('#portal-devices');
     el.innerHTML = '';
