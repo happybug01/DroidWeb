@@ -185,7 +185,7 @@ a.btn.alt{background:var(--acc2)}
     <div>
       <div class="hint">Scannez ce QR code avec un autre appareil (même Wi-Fi), ou copiez l'adresse :</div>
       <div class="url" id="u">${esc(selfUrl)}</div>
-      <a class="btn" href="${wsBase}/" target="_blank" rel="noopener">🖥 Liste ws-scrcpy</a>
+      <a class="btn" href="${wsBase}/?token=${token}" target="_blank" rel="noopener">🖥 Liste ws-scrcpy</a>
       ${apkAvailable ? '<a class="btn alt" href="/DroidWeb-Client.apk" download>⬇ App DroidWeb Client (APK)</a>' : ''}
     </div>
   </div>
@@ -256,7 +256,7 @@ function streamHref(serial){
   var p = new URLSearchParams({action:'stream', udid:serial, player:pickPlayer(), ws:'ws://'+location.hostname+':${P.port}/?action=goog-device-list&token='+encodeURIComponent(TOKEN), fitToScreen:'1'});
   var qs = qsFromQ(q); if (qs) p.set('__dummy',''); // placeholder
   var extra = qs ? '&'+qs : '';
-  var href = WS_BASE + '/#!' + p.toString().replace('__dummy=&','') + extra;
+  var href = WS_BASE + '/?token=' + encodeURIComponent(TOKEN) + '/#!' + p.toString().replace('__dummy=&','') + extra;
   try { localStorage.setItem('droidweb-last-udid', serial); } catch(e){}
   return href;
 }

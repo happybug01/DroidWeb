@@ -23,7 +23,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -42,14 +45,15 @@ import java.util.concurrent.Executors
 fun QrScanScreen(onResult: (String) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val hasCam = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-
+    var camGranted by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    }
+    // lanceur de permission : re-vérifie après la réponse de l'utilisateur
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted -> camGranted = granted }
     LaunchedEffect(Unit) {
-        if (!hasCam) {
-            (ctx as? androidx.activity.ComponentActivity)?.let {
-                androidx.core.app.ActivityCompat.requestPermissions(it, arrayOf(Manifest.permission.CAMERA), 42)
-            }
-        }
+        if (!camGranted) launcher.launch(Manifest.permission.CAMERA)
     }
 
     Scaffold(
@@ -63,7 +67,7 @@ fun QrScanScreen(onResult: (String) -> Unit, onBack: () -> Unit) {
         }
     ) { pad ->
         Box(modifier = Modifier.fillMaxSize().padding(pad).background(Color.Black)) {
-            if (hasCam) {
+            if (camGranted) {
                 val previewView = remember { PreviewView(ctx) }
                 DisposableEffect(Unit) {
                     val executor = Executors.newSingleThreadExecutor()
