@@ -116,7 +116,7 @@ function esc(s) {
 }
 
 function portalPage(host, devices, qrDataUrl, apkAvailable, defQuality, qParam, token) {
-  const wsBase = `http://${host.split(':')[0]}:${P.port}`;
+  const wsBase = `https://${host.split(':')[0]}:${P.port}`;
   const selfUrl = `https://${host}/?token=${token}`;
   const defQs = qualityQuery(defQuality);
   const defPreset = ['auto', 'haute', 'latence', 'manuel'].includes(qParam || '') ? qParam : '';
@@ -253,7 +253,7 @@ function qsFromQ(q){
 }
 function streamHref(serial){
   var q = savedQ();
-  var p = new URLSearchParams({action:'stream', udid:serial, player:pickPlayer(), ws:'ws://'+location.hostname+':${P.port}/?action=goog-device-list&token='+encodeURIComponent(TOKEN), fitToScreen:'1'});
+  var p = new URLSearchParams({action:'stream', udid:serial, player:pickPlayer(), ws:'wss://'+location.hostname+':${P.port}/?action=goog-device-list&token='+encodeURIComponent(TOKEN), fitToScreen:'1'});
   var qs = qsFromQ(q); if (qs) p.set('__dummy',''); // placeholder
   var extra = qs ? '&'+qs : '';
   var href = WS_BASE + '/?token=' + encodeURIComponent(TOKEN) + '/#!' + p.toString().replace('__dummy=&','') + extra;

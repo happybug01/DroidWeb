@@ -120,17 +120,50 @@ async function startEmulator(log = () => {}) {
   return await status();
 }
 
+function ensureCerts() {
+  // Copie le certificat auto-signé embarqué (assets/certs, dans l'asar en prod) vers ~/DroidWeb/certs
+  try {
+    fs.mkdirSync(P.certs, { recursive: true });
+    const srcDir = path.join(__dirname, '..', '..', 'assets', 'certs');
+    for (const f of ['cert.pem', 'key.pem']) {
+      const dst = path.join(P.certs, f);
+      if (!fs.existsSync(dst) && fs.existsSync(path.join(srcDir, f))) fs.copyFileSync(path.join(srcDir, f), dst);
+    }
+  } catch {}
+  return fs.existsSync(path.join(P.certs, 'cert.pem')) && fs.existsSync(path.join(P.certs, 'key.pem'));
+}
+
+function writeWsScrcpyHttpsConfig() {
+  // Force ws-scrcpy en HTTPS (secure:true) avec notre certificat auto-signé, port 8000
+  if (!ensureCerts()) return null;
+  const cfg = [
+    'server:',
+    '  - secure: true',
+    `    port: ${P.port}`,
+    '    options:',
+    `      certPath: ${path.join(P.certs, 'cert.pem')}`,
+    `      keyPath: ${path.join(P.certs, 'key.pem')}`,
+    'runGoogTracker: true',
+    'runApplTracker: false',
+    '',
+  ].join('\n');
+  const cfgPath = path.join(P.ws, 'droidweb-https.yaml');
+  try { fs.writeFileSync(cfgPath, cfg); } catch {}
+  return cfgPath;
+}
+
 async function startServer(log = () => {}) {
   const portOpen = (await status()).serverRunning;
   if (portOpen) { log('ℹ Le serveur web tourne déjà.'); return true; }
   if (!fs.existsSync(P.ws)) throw new Error('ws-scrcpy non installé : lancez l\'installation.');
-  log('🌐 Démarrage de l\'interface web (port ' + P.port + ') ...');
+  log('🌐 Démarrage de l\'interface web (HTTPS, port ' + P.port + ') ...');
+  const httpsCfg = writeWsScrcpyHttpsConfig();
   const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   // Si les assets web sont déjà compilés (dist/index.js), lancer le serveur directement
   // (évite le rebuild webpack à chaque démarrage) ; sinon retomber sur « npm start » à la racine.
   const distIndex = path.join(P.ws, 'dist', 'index.js');
   const useDist = fs.existsSync(distIndex);
-  const srvEnv = { ...envWithTools(), DROIDWEB_TOKEN: pairToken() };
+  const srvEnv = { ...envWithTools(), DROIDWEB_TOKEN: pairToken(), ...(httpsCfg ? { WS_SCRCPY_CONFIG: httpsCfg } : {}) };
   const child = useDist
     ? spawn(path.join(toolPaths().nodeBin, process.platform === 'win32' ? 'node.exe' : 'node'), ['index.js'], { cwd: path.join(P.ws, 'dist'), env: srvEnv, detached: process.platform !== 'win32', stdio: ['ignore', fs.openSync(path.join(P.logs, 'ws.log'), 'a'), fs.openSync(path.join(P.logs, 'ws.err.log'), 'a')] })
     : spawn(path.join(toolPaths().nodeBin, npmCmd), ['start'], { cwd: P.ws, env: srvEnv, detached: process.platform !== 'win32', stdio: ['ignore', fs.openSync(path.join(P.logs, 'ws.log'), 'a'), fs.openSync(path.join(P.logs, 'ws.err.log'), 'a')] });
@@ -199,7 +232,7 @@ try{var q=qrcode(0,"M");q.addData(url);q.make();document.getElementById("qr").in
 
 async function openWelcome(log = () => {}) {
   const ip = lanIP() || 'ADRESSE-IP';
-  const url = `http://${ip}:${P.port}`;
+  const url = `https://${ip}:${P.port}/?token=${pairToken()}`;
   ensureDirs();
   fs.writeFileSync(P.welcome, welcomePage(url));
   return { url, localUrl: `http://localhost:${P.port}`, ip };

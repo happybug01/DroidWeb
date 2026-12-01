@@ -189,7 +189,7 @@ ipcMain.handle('emu:openWelcome', async () => {
 });
 ipcMain.handle('emu:openBrowser', async () => {
   const ip = emu.lanIP();
-  shell.openExternal(`http://${ip || 'localhost'}:${P.port}`);
+  shell.openExternal(`https://${ip || 'localhost'}:${P.port}/?token=${require('./paths').pairToken()}`);
 });
 
 // ---------- Portail web (accès navigateur) ----------
@@ -229,7 +229,7 @@ ipcMain.handle('portal:info', async () => {
 ipcMain.handle('portal:devices', () => webPortal.listDevices());
 ipcMain.handle('portal:open', async () => {
   const ip = emu.lanIP();
-  shell.openExternal(`http://${ip || 'localhost'}:${P.portalPort}/`);
+  shell.openExternal(`https://${ip || 'localhost'}:${P.portalPort}/?token=${require('./paths').pairToken()}`);
 });
 
 // ---------- Pont audio (son de l'Android → téléphone/navigateur) ----------

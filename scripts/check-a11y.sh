@@ -89,6 +89,32 @@ else
   echo "  ✔ fonds d'écran adaptatifs (colorScheme.background)"
 fi
 
+# 9. Tout en HTTPS : aucun http:// non-localhost dans le code principal
+BAD=$(grep -rn "http://" src/main/*.js src/renderer/*.js src/renderer/*.html 2>/dev/null | grep -v "127.0.0.1" | grep -v "localhost" | grep -v "http://x" || true)
+if [ -n "$BAD" ]; then
+  echo "  ❌ http:// non-localhost trouvé (passez en https://) :"
+  echo "$BAD" | head -5 | sed 's/^/     /'
+  FAIL=1
+else
+  echo "  ✔ tout le trafic réseau en HTTPS/WSS (localhost excepté)"
+fi
+
+# 10. APK : pas de cleartext autorisé
+if grep -q 'usesCleartextTraffic="true"' android-client/app/src/main/AndroidManifest.xml 2>/dev/null; then
+  echo "  ❌ AndroidManifest : usesCleartextTraffic=\"true\" interdit → false"
+  FAIL=1
+else
+  echo "  ✔ APK : cleartext désactivé (HTTPS obligatoire)"
+fi
+
+# 11. ws-scrcpy forcé en HTTPS (config écrite au démarrage)
+if grep -q "secure: true" src/main/emulatorControl.js && grep -q "wss://" src/main/webPortal.js; then
+  echo "  ✔ ws-scrcpy en HTTPS (secure:true) + portail en WSS"
+else
+  echo "  ❌ ws-scrcpy ou portail encore en HTTP/WSS manquant"
+  FAIL=1
+fi
+
 if [ "$FAIL" -ne 0 ]; then
   echo "❌ ACCESSIBILITÉ : la release est REFUSÉE. Corrigez les points ci-dessus (voir README « ♿ Accessibilité »)."
   exit 1
