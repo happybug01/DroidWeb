@@ -170,7 +170,7 @@ fun BenchScreen(onBack: () -> Unit) {
                 Spacer(Modifier.height(16.dp))
                 Text(verdict, fontSize = 15.sp, lineHeight = 22.sp)
                 Spacer(Modifier.height(20.dp))
-                Button(onClick = onBack, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                Button(onClick = onBack, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
                     Text("RETOUR")
                 }
             }

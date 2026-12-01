@@ -193,7 +193,7 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: ()
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(
                         onClick = onScanQr,
-                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
                     ) {
                         Text("📷 Scanner le QR code affiché sur l'ordinateur (appairage sécurisé)")
                     }
@@ -253,7 +253,7 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: ()
                             Updater.checkAndOffer(ctx, BuildConfig.VERSION_NAME)
                             scope0.launch { updState = Updater.statusText(ctx, BuildConfig.VERSION_NAME) }
                         },
-                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
                     ) {
                         Icon(Icons.Default.Update, null)
                         Spacer(Modifier.width(6.dp))
@@ -277,7 +277,7 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: ()
                     if (found.isNotEmpty()) {
                         Spacer(Modifier.height(14.dp))
                         Text("Serveurs trouvés :", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        LazyColumn(modifier = Modifier.height(120.dp)) {
+                        LazyColumn(modifier = Modifier.heightIn(max = 160.dp)) {
                             items(found) { f ->
                                 Text(
                                     "🖥 $f",
