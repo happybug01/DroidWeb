@@ -95,4 +95,26 @@ for pair in "${ASSETS[@]}"; do
 done
 
 echo ""
+# Alias SANS version → liens stables « latest/download/<nom> » qui suivent toujours la dernière release
+ALIAS=(
+  "dist/DroidWeb-$V-arm64.dmg|DroidWeb-mac-arm64.dmg"
+  "dist/DroidWeb-$V-arm64-mac.zip|DroidWeb-mac-arm64.zip"
+  "dist/DroidWeb-$V.dmg|DroidWeb-mac-x64.dmg"
+  "dist/DroidWeb-$V-mac.zip|DroidWeb-mac-x64.zip"
+  "dist/DroidWeb $V.exe|DroidWeb-win-x64.exe"
+  "dist/DroidWeb-$V-win.zip|DroidWeb-win-x64.zip"
+  "dist/DroidWeb-$V-arm64-win.zip|DroidWeb-win-arm64.zip"
+  "dist/DroidWeb-$V.AppImage|DroidWeb-linux-x64.AppImage"
+  "dist/DroidWeb-$V-arm64.AppImage|DroidWeb-linux-arm64.AppImage"
+)
+for pair in "${ALIAS[@]}"; do
+  f="${pair%%|*}"; name="${pair#*|}"
+  [ -f "$f" ] || continue
+  # saute si un asset du même nom existe déjà
+  EXIST=$(curl -s -H "$AUTH" "$API/releases/$ID/assets?per_page=100" | python3 -c "import json,sys; d=json.load(sys.stdin); print(1 if any(a['name']=='$name' for a in d) else 0)" 2>/dev/null || echo 0)
+  [ "$EXIST" = "1" ] && { echo "  = $name déjà présent"; continue; }
+  echo "⬆ $name (alias latest) ..."
+  curl -sS -X POST -H "$AUTH" -H "Content-Type: application/octet-stream" --data-binary @"$f" "$UP/releases/$ID/assets?name=$name" | python3 -c "import json,sys; d=json.load(sys.stdin); print('  ✔' if d.get('state')=='uploaded' else '  ✘ '+str(d.get('message')))"
+done
+
 echo "✅ Publié : https://github.com/$REPO/releases/tag/$VERSION"
