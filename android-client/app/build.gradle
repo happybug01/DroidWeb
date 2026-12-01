@@ -11,8 +11,8 @@ android {
         applicationId 'com.droidweb.client'
         minSdk 24
         targetSdk 34
-        versionCode 13
-        versionName '1.4.9'
+        versionCode 14
+        versionName '1.5.0'
     }
 
     signingConfigs {
@@ -58,6 +58,8 @@ dependencies {
     implementation 'androidx.compose.material3:material3'
     implementation 'androidx.compose.material:material-icons-extended'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+    // WebSocket wss + pinning certificat (lecteur natif)
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     debugImplementation 'androidx.compose.ui:ui-tooling'
     // Scan QR code (appairage sécurisé)
     implementation 'com.google.mlkit:barcode-scanning:17.3.0'

@@ -107,7 +107,12 @@ private fun scanNetwork(onProgress: (Int) -> Unit): List<String> = run {
 }
 
 @Composable
-fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: () -> Unit = {}) {
+fun ConnectScreen(
+    onConnect: (String) -> Unit,
+    onBench: () -> Unit,
+    onScanQr: () -> Unit = {},
+    onConnectNative: () -> Unit = {},
+) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("droidweb", Context.MODE_PRIVATE) }
     var server by remember { mutableStateOf(prefs.getString("server", "") ?: "") }
@@ -178,10 +183,14 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: ()
                             val s = server.trim().removePrefix("http://").removePrefix("https://").removeSuffix("/")
                             if (s.isNotBlank()) {
                                 prefs.edit().putString("server", s).putString("token", token).putString("qpreset", qpreset).apply()
-                                // Portail sécurisé (8001, HTTPS + token) ; si 8000 saisi, on passe sur 8001
-                                val portal = if (s.endsWith(":$PORT")) s.replace(":$PORT", ":$PORTAL_PORT") else s
-                                val t = if (token.isNotBlank()) "&token=$token" else ""
-                                onConnect("https://$portal/?q=$qpreset$t")
+                                // Appairé (token présent) → lecteur NATIF embarqué (vidéo H.264 décodée dans l'app)
+                                if (token.isNotBlank()) onConnectNative()
+                                else {
+                                    // Pas de token → secours : portail web dans la WebView intégrée
+                                    val portal = if (s.endsWith(":$PORT")) s.replace(":$PORT", ":$PORTAL_PORT") else s
+                                    val t = if (token.isNotBlank()) "&token=$token" else ""
+                                    onConnect("https://$portal/?q=$qpreset$t")
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
@@ -189,7 +198,19 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: ()
                     ) {
                         Icon(Icons.Default.QrCode, null)
                         Spacer(Modifier.width(8.dp))
-                        Text("SE CONNECTER", fontWeight = FontWeight.Bold)
+                        Text(if (token.isNotBlank()) "▶ LANCER L'ANDROID (natif)" else "SE CONNECTER", fontWeight = FontWeight.Bold)
+                    }
+                    if (token.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                val s = server.trim().removePrefix("http://").removePrefix("https://").removeSuffix("/")
+                                val portal = if (s.endsWith(":$PORT")) s.replace(":$PORT", ":$PORTAL_PORT") else s
+                                onConnect("https://$portal/?q=$qpreset&token=$token")
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                        ) {
+                            Text("🌐 Ouvrir dans le navigateur intégré (secours)", fontSize = 12.sp)
+                        }
                     }
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(

@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
 sealed class Screen {
     object Connect : Screen()
     data class Player(val url: String) : Screen()
+    data class NativePlayer(val host: String, val portalPort: Int, val streamPort: Int, val udid: String, val token: String, val fp: String) : Screen()
     object Bench : Screen()
     object QrScan : Screen()
 }
@@ -80,6 +81,21 @@ fun App() {
         }
     }
 
+    // Connexion NATIVE (lecteur embarqué, pas une WebView) : lit le QR/prefs, découvre l'Android via le portail
+    fun connectNative() {
+        scope.launch {
+            val prefs = ctx.getSharedPreferences("droidweb", android.content.Context.MODE_PRIVATE)
+            val server = prefs.getString("server", "") ?: return@launch
+            val token = prefs.getString("token", "") ?: return@launch
+            if (server.isBlank() || token.isBlank()) return@launch
+            val host = server.substringBefore(":")
+            val portalPort = server.substringAfter(":", "8001").toIntOrNull() ?: 8001
+            val fp = prefs.getString("fp", "") ?: ""
+            val d = NativePlayer.discover(host, portalPort, token, fp)
+            if (d != null) screen = Screen.NativePlayer(host, portalPort, d.streamPort, d.serial, token, fp)
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         // Progression de la mise à jour (téléchargement : % + vitesse + ETA, puis installation : %)
         val updProg by Updater.progress.collectAsState()
@@ -87,16 +103,22 @@ fun App() {
         when (val s = screen) {
             is Screen.Connect -> ConnectScreen(
                 onConnect = { url -> screen = Screen.Player(url) },
+                onConnectNative = { connectNative() },
                 onBench = { screen = Screen.Bench },
                 onScanQr = { screen = Screen.QrScan }
             )
             is Screen.Player -> PlayerScreen(url = s.url, onExit = { screen = Screen.Connect })
+            is Screen.NativePlayer -> NativePlayerScreen(
+                host = s.host, portalPort = s.portalPort, streamPort = s.streamPort,
+                udid = s.udid, token = s.token, fp = s.fp,
+                onExit = { screen = Screen.Connect }
+            )
             is Screen.Bench -> BenchScreen(onBack = { screen = Screen.Connect })
             is Screen.QrScan -> QrScanScreen(
                 onResult = { raw ->
                     // QR d'appairage : JSON {url, token, fp} — ou une URL simple https://ip:8001/?token=…
+                    val prefs = ctx.getSharedPreferences("droidweb", android.content.Context.MODE_PRIVATE)
                     try {
-                        val prefs = ctx.getSharedPreferences("droidweb", android.content.Context.MODE_PRIVATE)
                         if (raw.trimStart().startsWith("{")) {
                             val obj = org.json.JSONObject(raw)
                             val url = obj.getString("url")
@@ -113,6 +135,8 @@ fun App() {
                         }
                     } catch (_: Exception) {}
                     screen = Screen.Connect
+                    // Appairage réussi → ouverture directe du lecteur natif
+                    if ((prefs.getString("token", "") ?: "").isNotBlank()) connectNative()
                 },
                 onBack = { screen = Screen.Connect }
             )

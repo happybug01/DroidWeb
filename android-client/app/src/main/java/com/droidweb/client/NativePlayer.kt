@@ -1,0 +1,568 @@
+package com.droidweb.client
+
+import android.graphics.SurfaceTexture
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaCodec
+import android.media.MediaFormat
+import android.media.MediaRecorder
+import android.view.Surface
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import okhttp3.CertificatePinner
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.URLEncoder
+import java.nio.ByteBuffer
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+
+/**
+ * Lecteur NATIF DroidWeb : connexion WebSocket sécurisée (wss + certificat épinglé SHA-256)
+ * directement sur le flux scrcpy du PC, décodage H.264 via MediaCodec (Surface),
+ * envoi des touchs/clavier (protocole de contrôle scrcpy), audio de l'Android
+ * (WS /audio → AudioTrack) et micro (WS /mic → AudioRecord).
+ *
+ * Protocole (serveur ws-scrcpy patché DroidWeb, action=proxy-adb) :
+ * - messages binaires commençant par "scrcpy_initial" : infos device (nom 64 octets après le magic)
+ * - "scrcpy_message" : messages device (presse-papier, etc.) — ignorés
+ * - sinon : flux H.264 Annex B (morceaux TCP arbitraires, NALs séparés par des start codes)
+ * - contrôle (client → serveur, binaire) : touch=2, keycode=0, scroll=3, back=4 (voir ScrcpyProto)
+ */
+object ScrcpyProto {
+    const val TYPE_KEYCODE = 0
+    const val TYPE_TOUCH = 2
+    const val TYPE_SCROLL = 3
+    const val TYPE_BACK = 4
+
+    const val ACTION_DOWN = 0
+    const val ACTION_UP = 1
+    const val ACTION_MOVE = 2
+
+    const val BUTTON_PRIMARY = 1
+
+    const val KEY_BACK = 4
+    const val KEY_HOME = 3
+    const val KEY_APP_SWITCH = 187
+    const val KEY_POWER = 26
+    const val KEY_VOLUME_UP = 24
+    const val KEY_VOLUME_DOWN = 25
+
+    fun touch(action: Int, x: Int, y: Int, w: Int, h: Int, buttons: Int): ByteArray {
+        val b = ByteArray(29)
+        b[0] = TYPE_TOUCH.toByte()
+        b[1] = action.toByte()
+        // pointerId u64 = 0 (octets 2..9)
+        putInt(b, 10, x); putInt(b, 14, y)
+        putShort(b, 18, w); putShort(b, 20, h)
+        putShort(b, 22, 0x8000) // pressure ~0.5
+        putInt(b, 24, buttons)
+        return b
+    }
+
+    fun keycode(action: Int, code: Int): ByteArray {
+        val b = ByteArray(13)
+        b[0] = TYPE_KEYCODE.toByte(); b[1] = action.toByte()
+        putInt(b, 2, code); putInt(b, 6, 0); putInt(b, 10, 0)
+        return b
+    }
+
+    fun back(): ByteArray = byteArrayOf(TYPE_BACK.toByte())
+
+    fun scroll(x: Int, y: Int, w: Int, h: Int, hScroll: Int, vScroll: Int): ByteArray {
+        val b = ByteArray(21)
+        b[0] = TYPE_SCROLL.toByte()
+        putInt(b, 1, x); putInt(b, 5, y)
+        putShort(b, 9, w); putShort(b, 11, h)
+        putInt(b, 13, hScroll); putInt(b, 17, vScroll)
+        return b
+    }
+
+    private fun putInt(b: ByteArray, o: Int, v: Int) {
+        b[o] = (v shr 24).toByte(); b[o + 1] = (v shr 16).toByte()
+        b[o + 2] = (v shr 8).toByte(); b[o + 3] = v.toByte()
+    }
+    private fun putShort(b: ByteArray, o: Int, v: Int) {
+        b[o] = (v shr 8).toByte(); b[o + 1] = v.toByte()
+    }
+}
+
+class NativePlayer(
+    private val host: String,
+    private val streamPort: Int,
+    private val portalPort: Int,
+    private val udid: String,
+    private val token: String,
+    private val fp: String?,
+) {
+    enum class ConnState { CONNECTING, CONNECTED, RECONNECTING, ERROR }
+    data class UiState(
+        val conn: ConnState = ConnState.CONNECTING,
+        val device: String = "",
+        val videoW: Int = 0,
+        val videoH: Int = 0,
+        val error: String? = null,
+        val audio: Boolean = false,
+    )
+    val ui = MutableStateFlow(UiState())
+
+    data class Discovered(val serial: String, val streamPort: Int, val model: String)
+
+    companion object {
+        /** Client OkHttp : certificat auto-signé accepté MAIS épinglé (SHA-256) → anti-MITM. */
+        fun pinnedClient(host: String, fp: String?): OkHttpClient {
+            val tm = object : X509TrustManager {
+                override fun checkClientTrusted(c: Array<X509Certificate>, a: String) {}
+                override fun checkServerTrusted(c: Array<X509Certificate>, a: String) {}
+                override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
+            }
+            val ssl = SSLContext.getInstance("TLS").apply {
+                init(null, arrayOf<TrustManager>(tm), SecureRandom())
+            }.socketFactory
+            val b = OkHttpClient.Builder()
+                .sslSocketFactory(ssl, tm)
+                .hostnameVerifier { _, _ -> true }
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .pingInterval(20, TimeUnit.SECONDS)
+            if (!fp.isNullOrBlank()) {
+                b.certificatePinner(CertificatePinner.Builder().add(host, fp).build())
+            }
+            return b.build()
+        }
+
+        /** Interroge le portail PC (HTTPS épinglé) : liste des Android + port du flux vidéo. */
+        suspend fun discover(host: String, portalPort: Int, token: String, fp: String?): Discovered? {
+            return kotlinx.coroutines.withContext(Dispatchers.IO) {
+                try {
+                    val url = "https://$host:$portalPort/api/devices?token=${URLEncoder.encode(token, "UTF-8")}"
+                    val req = Request.Builder().url(url).header("x-droidweb-token", token).build()
+                    pinnedClient(host, fp).newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@withContext null
+                        val obj = JSONObject(resp.body!!.string())
+                        val arr = obj.getJSONArray("devices")
+                        if (arr.length() == 0) return@withContext null
+                        val d = arr.getJSONObject(0)
+                        Discovered(
+                            serial = d.getString("serial"),
+                            streamPort = obj.optInt("port", 8000),
+                            model = d.optString("model", ""),
+                        )
+                    }
+                } catch (e: Exception) { null }
+            }
+        }
+    }
+
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val client = pinnedClient(host, fp)
+
+    private var videoWs: WebSocket? = null
+    private var audioWs: WebSocket? = null
+    private var micWs: WebSocket? = null
+    private var micJob: Job? = null
+    private var audioTrack: AudioTrack? = null
+
+    private var decoder: MediaCodec? = null
+    private var decodeJob: Job? = null
+    @Volatile private var surface: Surface? = null
+    @Volatile var running = false
+        private set
+
+    private val nalBuf = ByteArrayOutputStream()
+    private var sps: ByteArray? = null
+    private var pps: ByteArray? = null
+    private var configured = false
+    private var videoW = 0
+    private var videoH = 0
+    var onFirstFrame: (() -> Unit)? = null
+    private var firstFrame = false
+
+    fun attachSurface(s: Surface) { surface = s }
+
+    fun start() {
+        if (running) return
+        running = true
+        scope.launch { videoLoop() }
+        scope.launch { audioLoop() }
+    }
+
+    fun stop() {
+        running = false
+        try { videoWs?.close(1000, "bye") } catch (_: Exception) {}
+        try { audioWs?.close(1000, "bye") } catch (_: Exception) {}
+        try { micWs?.close(1000, "bye") } catch (_: Exception) {}
+        micJob?.cancel()
+        try { decoder?.stop(); decoder?.release() } catch (_: Exception) {}
+        decoder = null; configured = false
+        try { audioTrack?.stop(); audioTrack?.release() } catch (_: Exception) {}
+        audioTrack = null
+        scope.cancel()
+    }
+
+    // ---------- Vidéo ----------
+
+    private suspend fun videoLoop() {
+        while (running) {
+            try {
+                ui.value = ui.value.copy(conn = if (videoWs == null) ConnState.CONNECTING else ConnState.RECONNECTING)
+                val url = "wss://$host:$streamPort/?action=proxy-adb&remote=tcp:8886" +
+                    "&udid=${URLEncoder.encode(udid, "UTF-8")}&token=${URLEncoder.encode(token, "UTF-8")}"
+                val req = Request.Builder().url(url).header("x-droidweb-token", token).build()
+                val done = CompletableDeferred<Unit>()
+                client.newWebSocket(req, object : WebSocketListener() {
+                    override fun onOpen(ws: WebSocket, response: Response) {
+                        videoWs = ws
+                        ui.value = ui.value.copy(conn = ConnState.CONNECTED, error = null)
+                    }
+                    override fun onMessage(ws: WebSocket, bytes: ByteString) {
+                        try { handleVideo(bytes.toByteArray()) } catch (_: Exception) {}
+                    }
+                    override fun onClosed(ws: WebSocket, code: Int, reason: String) { videoWs = null; done.complete(Unit) }
+                    override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+                        videoWs = null
+                        ui.value = ui.value.copy(conn = ConnState.ERROR, error = t.message ?: "connexion perdue")
+                        done.complete(Unit)
+                    }
+                })
+                done.await()
+            } catch (e: Exception) {
+                if (!running) break
+                ui.value = ui.value.copy(conn = ConnState.ERROR, error = e.message)
+            }
+            if (running) delay(2000)
+        }
+    }
+
+    private fun handleVideo(data: ByteArray) {
+        if (startsWith(data, "scrcpy_initial")) {
+            val name = String(data, 14, minOf(64, data.size - 14)).trimEnd('\u0000')
+            ui.value = ui.value.copy(device = name.ifBlank { udid })
+            return
+        }
+        if (startsWith(data, "scrcpy_message")) return
+        feedAnnexB(data)
+    }
+
+    private fun startsWith(d: ByteArray, magic: String): Boolean {
+        if (d.size < magic.length) return false
+        for (i in magic.indices) if (d[i] != magic[i].code.toByte()) return false
+        return true
+    }
+
+    /** Accumule les octets et découpe les NALs complets (start codes Annex B). */
+    private fun feedAnnexB(chunk: ByteArray) {
+        synchronized(nalBuf) {
+            nalBuf.write(chunk)
+            val buf = nalBuf.toByteArray()
+            val positions = ArrayList<Int>()
+            var i = 0
+            while (i < buf.size - 3) {
+                if (buf[i] == 0.toByte() && buf[i + 1] == 0.toByte() && buf[i + 2] == 1.toByte()) { positions.add(i); i += 3 } else i++
+            }
+            if (positions.size < 2) {
+                if (buf.size > 16 * 1024 * 1024) nalBuf.reset()
+                return
+            }
+            val complete = ArrayList<ByteArray>()
+            for (k in 0 until positions.size - 1) {
+                val s = positions[k] + 3
+                var e = positions[k + 1]
+                while (e > s && buf[e - 1] == 0.toByte()) e-- // retire les 0 du prochain start code
+                if (e > s) complete.add(buf.copyOfRange(s, e))
+            }
+            nalBuf.reset()
+            nalBuf.write(buf, positions.last(), buf.size - positions.last())
+            for (nal in complete) handleNal(nal)
+        }
+    }
+
+    private fun handleNal(nal: ByteArray) {
+        if (nal.isEmpty()) return
+        when (nal[0].toInt() and 0x1f) {
+            7 -> { sps = nal; maybeConfigure() }
+            8 -> { pps = nal; maybeConfigure() }
+            else -> feedDecoder(nal)
+        }
+    }
+
+    private fun avcc(nal: ByteArray): ByteBuffer {
+        val b = ByteBuffer.allocate(4 + nal.size)
+        b.putInt(nal.size)
+        b.put(nal)
+        b.flip()
+        return b
+    }
+
+    private fun maybeConfigure() {
+        val s = sps ?: return
+        val p = pps ?: return
+        if (configured) return
+        val surf = surface ?: return
+        val size = parseSpsSize(s) ?: return
+        videoW = size.first; videoH = size.second
+        ui.value = ui.value.copy(videoW = videoW, videoH = videoH)
+        try {
+            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, videoW, videoH)
+            format.setByteBuffer("csd-0", avcc(s))
+            format.setByteBuffer("csd-1", avcc(p))
+            format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 4 * 1024 * 1024)
+            val dec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            dec.configure(format, surf, null, 0)
+            dec.start()
+            decoder = dec
+            configured = true
+            decodeJob = scope.launch { decodeLoop(dec) }
+        } catch (e: Exception) {
+            ui.value = ui.value.copy(error = "décodeur: ${e.message}")
+        }
+    }
+
+    private var ptsBase = -1L
+    private fun feedDecoder(nal: ByteArray) {
+        val dec = decoder ?: return
+        if (!configured) return
+        try {
+            val idx = dec.dequeueInputBuffer(0)
+            if (idx >= 0) {
+                val buf = dec.getInputBuffer(idx) ?: return
+                val avcc = avcc(nal)
+                val n = avcc.remaining()
+                if (n <= buf.remaining()) {
+                    if (ptsBase < 0) ptsBase = System.nanoTime() / 1000
+                    buf.put(avcc)
+                    dec.queueInputBuffer(idx, 0, n, System.nanoTime() / 1000 - ptsBase, 0)
+                } else {
+                    dec.queueInputBuffer(idx, 0, 0, 0, 0)
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun decodeLoop(dec: MediaCodec) {
+        val info = MediaCodec.BufferInfo()
+        while (running) {
+            try {
+                val out = dec.dequeueOutputBuffer(info, 10000)
+                when {
+                    out == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val f = dec.outputFormat
+                        videoW = f.getInteger(MediaFormat.KEY_WIDTH)
+                        videoH = f.getInteger(MediaFormat.KEY_HEIGHT)
+                        ui.value = ui.value.copy(videoW = videoW, videoH = videoH)
+                    }
+                    out >= 0 -> {
+                        if (!firstFrame) { firstFrame = true; onFirstFrame?.invoke() }
+                        dec.releaseOutputBuffer(out, true)
+                    }
+                }
+            } catch (_: Exception) { return }
+        }
+    }
+
+    // ---------- Audio (Android → ce téléphone) ----------
+
+    private suspend fun audioLoop() {
+        while (running) {
+            try {
+                val url = "wss://$host:$portalPort/audio?token=${URLEncoder.encode(token, "UTF-8")}"
+                val req = Request.Builder().url(url).header("x-droidweb-token", token).build()
+                val done = CompletableDeferred<Unit>()
+                client.newWebSocket(req, object : WebSocketListener() {
+                    override fun onOpen(ws: WebSocket, response: Response) {
+                        audioWs = ws
+                        startAudioTrack()
+                        ui.value = ui.value.copy(audio = true)
+                    }
+                    override fun onMessage(ws: WebSocket, bytes: ByteString) {
+                        val at = audioTrack
+                        if (at != null) {
+                            val b = bytes.toByteArray()
+                            try { at.write(b, 0, b.size) } catch (_: Exception) {}
+                        }
+                    }
+                    override fun onClosed(ws: WebSocket, code: Int, reason: String) { audioWs = null; ui.value = ui.value.copy(audio = false); done.complete(Unit) }
+                    override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) { audioWs = null; ui.value = ui.value.copy(audio = false); done.complete(Unit) }
+                })
+                done.await()
+            } catch (e: Exception) {
+                if (!running) break
+            }
+            if (running) delay(1500)
+        }
+    }
+
+    private fun startAudioTrack() {
+        try {
+            if (audioTrack != null) return
+            val minBuf = AudioTrack.getMinBufferSize(48000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val at = AudioTrack(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build(),
+                AudioFormat.Builder().setSampleRate(48000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build(),
+                maxOf(minBuf, 16384), AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE
+            )
+            at.play()
+            audioTrack = at
+        } catch (_: Exception) {}
+    }
+
+    fun setVolume(v: Float) {
+        try { audioTrack?.setStereoVolume(v.coerceIn(0f, 1f), v.coerceIn(0f, 1f)) } catch (_: Exception) {}
+    }
+
+    // ---------- Micro (ce téléphone → Android) ----------
+
+    fun startMic() {
+        if (micJob != null) return
+        try {
+            val url = "wss://$host:$portalPort/mic?token=${URLEncoder.encode(token, "UTF-8")}"
+            val req = Request.Builder().url(url).header("x-droidweb-token", token).build()
+            micWs = client.newWebSocket(req, object : WebSocketListener() {
+                override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) { micWs = null }
+            })
+            val minBuf = AudioRecord.getMinBufferSize(48000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val rec = AudioRecord(MediaRecorder.AudioSource.MIC, 48000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, 8192))
+            rec.startRecording()
+            micJob = scope.launch {
+                val buf = ByteArray(4096)
+                while (running) {
+                    val n = try { rec.read(buf, 0, buf.size) } catch (_: Exception) { break }
+                    if (n > 0) try { micWs?.send(ByteString.of(*buf.copyOfRange(0, n))) } catch (_: Exception) { break }
+                }
+                try { rec.stop(); rec.release() } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun stopMic() {
+        micJob?.cancel(); micJob = null
+        try { micWs?.close(1000, "bye") } catch (_: Exception) {}
+        micWs = null
+    }
+
+    // ---------- Contrôle (touch / clavier) ----------
+
+    fun sendTouch(action: Int, x: Int, y: Int, buttons: Int) {
+        val w = videoW; val h = videoH
+        if (w <= 0 || h <= 0) return
+        send(ScrcpyProto.touch(action, x, y, w, h, buttons))
+    }
+
+    fun sendKey(code: Int) {
+        send(ScrcpyProto.keycode(0, code))
+        send(ScrcpyProto.keycode(1, code))
+    }
+
+    fun sendBack() = send(ScrcpyProto.back())
+
+    fun sendScroll(x: Int, y: Int, hScroll: Int, vScroll: Int) {
+        val w = videoW; val h = videoH
+        if (w <= 0 || h <= 0) return
+        send(ScrcpyProto.scroll(x, y, w, h, hScroll, vScroll))
+    }
+
+    private fun send(b: ByteArray) {
+        try { videoWs?.send(ByteString.of(*b)) } catch (_: Exception) {} // okio: ByteString.of(vararg)
+    }
+
+    // ---------- Parse SPS (résolution) ----------
+
+    private fun parseSpsSize(sps: ByteArray): Pair<Int, Int>? {
+        try {
+            // retire le header NAL (1 octet) et l'emulation prevention (00 00 03)
+            val rbsp = ByteArrayOutputStream()
+            var i = 1
+            while (i < sps.size) {
+                if (i + 2 < sps.size && sps[i] == 0.toByte() && sps[i + 1] == 0.toByte() && sps[i + 2] == 3.toByte()) {
+                    rbsp.write(0); rbsp.write(0); i += 3
+                } else {
+                    rbsp.write(sps[i].toInt()); i++
+                }
+            }
+            val bits2 = BitReader(rbsp.toByteArray())
+            val prof = bits2.readBits(8).toInt()
+            bits2.readBits(8); bits2.readBits(8)
+            bits2.readUE()
+            if (prof == 100 || prof == 110 || prof == 122 || prof == 244 || prof == 44 || prof == 83 || prof == 86 || prof == 118 || prof == 128 || prof == 138 || prof == 139 || prof == 134 || prof == 135) {
+                val chroma = bits2.readUE().toInt()
+                if (chroma == 3) bits2.readBits(1)
+                bits2.readUE() // bit depth luma
+                bits2.readUE() // bit depth chroma
+                bits2.readBits(1) // qpprime
+                if (bits2.readBits(1) == 1L) { // seq scaling matrix
+                    val count = if (chroma == 3) 12 else 8
+                    for (j in 0 until count) {
+                        if (bits2.readBits(1) == 1L) {
+                            val size = if (j < 6) 16 else 64
+                            var lastScale = 8; var nextScale = 8
+                            for (k in 0 until size) {
+                                if (nextScale != 0) {
+                                    val delta = bits2.readSE()
+                                    nextScale = (lastScale + delta + 256) % 256
+                                }
+                                lastScale = if (nextScale == 0) lastScale else nextScale
+                            }
+                        }
+                    }
+                }
+            }
+            bits2.readUE() // log2 max frame num
+            val picOrder = bits2.readUE().toInt()
+            if (picOrder == 0) bits2.readUE()
+            else if (picOrder == 1) { bits2.readBits(1); bits2.readSE(); bits2.readSE(); val n = bits2.readUE().toInt(); for (j in 0 until n) bits2.readSE() }
+            bits2.readUE() // max num ref frames
+            bits2.readBits(1) // gaps
+            val picW = bits2.readUE().toInt() + 1
+            val picHMap = bits2.readUE().toInt() + 1
+            val frameMbsOnly = bits2.readBits(1).toInt()
+            if (frameMbsOnly == 0) bits2.readBits(1)
+            bits2.readBits(1) // direct 8x8
+            if (bits2.readBits(1) == 1L) { // frame cropping
+                bits2.readUE(); bits2.readUE(); bits2.readUE(); bits2.readUE()
+            }
+            val h = picHMap * (2 - frameMbsOnly)
+            return Pair(picW * 16, h * 16)
+        } catch (_: Exception) { return null }
+    }
+
+    private class BitReader(private val data: ByteArray) {
+        private var bitPos = 0
+        fun readBits(n: Int): Long {
+            var v = 0L
+            repeat(n) {
+                val byte = if (bitPos / 8 < data.size) data[bitPos / 8].toInt() and 0xff else 0
+                v = (v shl 1) or ((byte shr (7 - (bitPos % 8))) and 1).toLong()
+                bitPos++
+            }
+            return v
+        }
+        fun readUE(): Long {
+            var zeros = 0
+            while (readBits(1) == 0L && zeros < 32) zeros++
+            return (1L shl zeros) - 1 + readBits(zeros)
+        }
+        fun readSE(): Int {
+            val k = readUE()
+            return if (k % 2 == 0L) -((k / 2).toInt()) else ((k + 1) / 2).toInt()
+        }
+    }
+}
