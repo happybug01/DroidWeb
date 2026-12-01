@@ -60,7 +60,7 @@ import java.net.Socket
 private const val PORT = 8000
 private const val PORTAL_PORT = 8001
 
-private val Q_PRESETS = listOf("auto" to "🤖 Auto", "haute" to "✨ Haute qualité", "latence" to "⚡ Faible latence")
+private val Q_PRESETS = listOf("auto" to "🤖 Auto", "haute" to "✨ Haute", "latence" to "⚡ Latence")
 
 private fun localIpv4(): String? {
     try {
@@ -124,12 +124,7 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: ()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(androidx.compose.ui.graphics.Color(0xFF1A237E), androidx.compose.ui.graphics.Color(0xFF0A0E1A)),
-                    radius = 1200f
-                )
-            )
+            .background(MaterialTheme.colorScheme.background)
             .padding(24.dp)
     ) {
         Column(
@@ -205,14 +200,15 @@ fun ConnectScreen(onConnect: (String) -> Unit, onBench: () -> Unit, onScanQr: ()
                     Spacer(Modifier.height(12.dp))
                     Text("Qualité vidéo (mémorisée) :", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(6.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Q_PRESETS.forEach { (key, label) ->
                             OutlinedButton(
                                 onClick = { qpreset = key; prefs.edit().putString("qpreset", key).apply() },
-                                modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(999.dp)
                             ) {
-                                Text(label, fontSize = 11.sp, color = if (qpreset == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                                Text(label, fontSize = 12.sp, softWrap = true, maxLines = 2,
+                                    color = if (qpreset == key) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
                             }
                         }
                     }

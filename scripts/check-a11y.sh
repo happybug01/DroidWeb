@@ -71,6 +71,24 @@ else
   FAIL=1
 fi
 
+# 7. Thème Android : clair ET sombre (isSystemInDarkTheme + lightColorScheme)
+if grep -q "lightColorScheme" android-client/app/src/main/java/com/droidweb/client/ui/theme/Theme.kt 2>/dev/null && grep -q "isSystemInDarkTheme" android-client/app/src/main/java/com/droidweb/client/ui/theme/Theme.kt 2>/dev/null; then
+  echo "  ✔ thème Android : clair + sombre adaptatifs"
+else
+  echo "  ❌ Theme.kt : il faut lightColorScheme + isSystemInDarkTheme (sinon mode sombre forcé = texte illisible en clair)"
+  FAIL=1
+fi
+
+# 8. Pas de fond sombre codé en dur dans les écrans (hors caméra QrScan)
+BAD=$(grep -rn "0xFF0A0E1A" android-client/app/src/main/java/com/droidweb/client/ | grep -v "QrScanScreen" | grep -v "ui/theme/Theme.kt" || true)
+if [ -n "$BAD" ]; then
+  echo "  ❌ fond sombre codé en dur (utilisez MaterialTheme.colorScheme.background) :"
+  echo "$BAD" | head -3 | sed 's/^/     /'
+  FAIL=1
+else
+  echo "  ✔ fonds d'écran adaptatifs (colorScheme.background)"
+fi
+
 if [ "$FAIL" -ne 0 ]; then
   echo "❌ ACCESSIBILITÉ : la release est REFUSÉE. Corrigez les points ci-dessus (voir README « ♿ Accessibilité »)."
   exit 1

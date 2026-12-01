@@ -106,15 +106,15 @@ fun App() {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF0A0E1A)),
+                    .background(MaterialTheme.colorScheme.background),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.Smartphone, null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(14.dp))
-                    Text("Fermeture de DroidWeb…", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("Fermeture de DroidWeb…", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
                     Spacer(Modifier.height(6.dp))
-                    Text("Sauvegarde de votre session…", fontSize = 13.sp, color = Color.White.copy(alpha = 0.6f))
+                    Text("Sauvegarde de votre session…", fontSize = 13.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f))
                     Spacer(Modifier.height(22.dp))
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
