@@ -72,3 +72,16 @@ tools/node/bin/node src/main/cli.js --benchmark
 - Le son sort sur l'appareil client via le pont audio (BlackHole requis sur Mac, déjà présent sur la plupart des Mac modernes).
 
 *Android est une marque de Google LLC. Projet personnel, fourni tel quel.*
+
+## ♿ Accessibilité — règle obligatoire pour TOUTES les futures versions
+
+DroidWeb doit rester lisible avec les **grandes polices système** (accessibilité). Cette règle est **vérifiée automatiquement** avant chaque publication : `scripts/check-a11y.sh` est appelé par `scripts/publish-release.sh` et **bloque la release** en cas de régression.
+
+Règles à respecter dans tout nouveau code :
+
+1. **App Android (Compose)** : jamais de `Modifier.height(N.dp)` sur un composant (bouton, champ…) → utiliser `padding(vertical = …)`. Les `Spacer(height)` sont autorisés. Les textes longs : `softWrap = true`.
+2. **WebView Android** : toujours appliquer `settings.textZoom = fontScale × 100` (voir `PlayerScreen.kt`) pour que le portail suive la police système.
+3. **App PC (renderer)** : tous les `font-size` en `rem` (base `html{font-size:16px}`), jamais en `px`. Le zoom d'interface (⚙️ Réglages, 80–200 %) est persisté.
+4. **Portail web** : CSS en `rem`, `meta viewport` obligatoire, `flex-wrap`, `overflow-wrap:anywhere` sur les adresses/URL.
+
+Test manuel : régler la police système au maximum (Android : Réglages → Accessibilité → Taille de police ; macOS : Préférences → Accessibilité → Affichage) et vérifier que tout reste lisible dans l'app PC, l'APK et le portail.
