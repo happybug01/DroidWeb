@@ -148,6 +148,16 @@ $('#btn-start').addEventListener('click', async () => {
 });
 $('#btn-stop').addEventListener('click', async () => { await window.droid.emuStop(); await refreshEmu(); });
 $('#btn-open-browser').addEventListener('click', () => window.droid.openBrowser());
+$('#btn-preview').addEventListener('click', async () => {
+  const b = $('#btn-preview');
+  b.disabled = true;
+  try {
+    const r = await window.droid.previewOpen();
+    const el = $('#emu-state');
+    if (r && r.ok) el.textContent = `👁 Aperçu local ouvert (127.0.0.1, appareil ${r.udid}) — si la vidéo apparaît ici, l'émulateur marche et le souci vient du réseau/téléphone ; si c'est blanc/noir ici aussi, le problème vient de l'émulateur.`;
+    else el.textContent = `👁 Aperçu impossible : ${r && r.error ? r.error : 'erreur inconnue'}`;
+  } finally { b.disabled = false; }
+});
 $('#btn-open-welcome').addEventListener('click', async () => {
   const info = await window.droid.openWelcome();
   $('#server-url').textContent = info.url;

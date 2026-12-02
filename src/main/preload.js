@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('droid', {
   emuStop: () => ipcRenderer.invoke('emu:stop'),
   openWelcome: () => ipcRenderer.invoke('emu:openWelcome'),
   openBrowser: () => ipcRenderer.invoke('emu:openBrowser'),
+  previewOpen: () => ipcRenderer.invoke('preview:open'),
   portalInfo: () => ipcRenderer.invoke('portal:info'),
   portalDevices: () => ipcRenderer.invoke('portal:devices'),
   portalOpen: () => ipcRenderer.invoke('portal:open'),

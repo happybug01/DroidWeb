@@ -1,7 +1,7 @@
 'use strict';
 // DroidWeb — processus principal Electron.
 // Mode CLI : DroidWeb --benchmark  (imprime le diagnostic JSON et quitte, sans fenêtre)
-const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const QRCode = require('qrcode');
@@ -190,6 +190,41 @@ ipcMain.handle('emu:openWelcome', async () => {
 ipcMain.handle('emu:openBrowser', async () => {
   const ip = emu.lanIP();
   shell.openExternal(`https://${ip || 'localhost'}:${P.port}/?token=${require('./paths').pairToken()}`);
+});
+
+// 👁 Aperçu LOCAL dans l'app (boucle 127.0.0.1, aucun réseau) : sert à vérifier que
+// l'émulateur produit bien de la vidéo AVANT de tester sur le téléphone.
+let previewWin = null;
+ipcMain.handle('preview:open', async () => {
+  const { pairToken } = require('./paths');
+  const token = pairToken();
+  const devices = await webPortal.listDevices().catch(() => []);
+  const serial = devices[0] && devices[0].serial;
+  if (!serial) return { ok: false, error: 'Aucun appareil Android détecté — démarrez l\'émulateur d\'abord (▶️ Démarrer).' };
+  const params = new URLSearchParams({
+    action: 'stream',
+    udid: serial,
+    player: 'mse',
+    fitToScreen: '1',
+    ws: `wss://localhost:${P.port}/?action=goog-device-list&token=${encodeURIComponent(token)}`,
+  });
+  const url = `https://localhost:${P.port}/?token=${encodeURIComponent(token)}/#!${params.toString()}`;
+  // session dédiée qui accepte le certificat auto-signé (localhost uniquement)
+  const ses = session.fromPartition('persist:droidweb-preview');
+  ses.setCertificateVerifyProc((req, cb) => cb(0));
+  if (previewWin && !previewWin.isDestroyed()) {
+    previewWin.loadURL(url);
+    previewWin.focus();
+  } else {
+    previewWin = new BrowserWindow({
+      width: 420, height: 880,
+      title: 'DroidWeb — Aperçu local (127.0.0.1)',
+      webPreferences: { session: ses },
+    });
+    previewWin.on('closed', () => { previewWin = null; });
+    previewWin.loadURL(url);
+  }
+  return { ok: true, url, udid: serial };
 });
 
 // ---------- Portail web (accès navigateur) ----------
