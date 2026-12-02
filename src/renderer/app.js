@@ -124,8 +124,8 @@ async function refreshEmu() {
     for (const a of s.avds) {
       const o = document.createElement('option');
       o.value = a.name;
-      o.textContent = `${a.name} — Android API ${a.api}${a.imageType ? ' · ' + a.imageType : ''}${a.api && a.api < 29 ? ' ⚠ non supporté (encodeur cassé, écran blanc) — Android 10+ requis' : ''}`;
-      if (a.api && a.api < 29) o.disabled = true;
+      o.textContent = `${a.name} — Android API ${a.api}${a.imageType ? ' · ' + a.imageType : ''}${a.api && a.api < 30 ? ' ⚠ non supporté (encodeur cassé, écran blanc) — Android 11+ requis' : ''}`;
+      if (a.api && a.api < 30) o.disabled = true;
       if (a.name === s.avd) o.selected = true;
       sel.appendChild(o);
     }

@@ -1,18 +1,18 @@
 'use strict';
 // Moteur de recommandation : quelle version d'Android virtualiser selon la machine ?
 // Statuts : recommande | possible | deconseille | indisponible
-// Plage supportée par DroidWeb : Android 10 (API 29) jusqu'au dernier Android connu.
-// Android 9 (API 28) est retiré : l'encodeur H.264 de l'émulateur API 28 arm64 échoue
-// (MediaCodec 0x80000000) → aucune image produite (écran blanc). Android 10+ fonctionne.
-// Vérifié contre le dépôt Google (sdkmanager --list, nov. 2026) : les images
-// arm64-v8a google_apis existent de l'API 29 à 36. -> Android 10..16 sur Mac Apple Silicon et x86_64.
+// Plage supportée par DroidWeb : Android 11 (API 30) jusqu'au dernier Android connu.
+// Android 9 (API 28) ET Android 10 (API 29) sont indisponibles : testé sur cette machine,
+// l'encodeur H.264 de leurs images émulateur échoue (API 28 : MediaCodec 0x80000000 ;
+// API 29 : screenrecord 'Encoder failed err=-38', boucle 'Codec error' côté scrcpy)
+// → aucune image produite, écran blanc. Android 11+ : encodeur OK, vidéo ws-scrcpy OK (vérifié API 30→34).
 // À chaque nouvelle version d'Android, ajouter une ligne ici (et le repli de canal
 // dans installer.js fera le reste).
 const VERSIONS = [
-  // Android 9 volontairement listé mais INDISPONIBLE : l'encodeur H.264 de l'émulateur
-  // API 28 arm64 échoue (MediaCodec 0x80000000) → aucune image, écran blanc.
-  { api: 28, name: 'Android 9 Pie', minRAM: 6, recRAM: 8, unsupported: 'Indisponible : l\'encodeur vidéo H.264 de l\'émulateur Android 9 (API 28) échoue sur cette machine (MediaCodec error 0x80000000) → aucune image produite, écran blanc. Utilisez Android 10 ou plus récent.' },
-  { api: 29, name: 'Android 10', minRAM: 6, recRAM: 8, tag: 'Le plus ancien supporté' },
+  // Volontairement listés mais INDISPONIBLES (encodeur H.264 cassé sur cette machine).
+  { api: 28, name: 'Android 9 Pie', minRAM: 6, recRAM: 8, unsupported: 'Indisponible : l\'encodeur vidéo H.264 de l\'émulateur Android 9 (API 28) échoue (MediaCodec error 0x80000000) → aucune image, écran blanc. Utilisez Android 11+.' },
+  { api: 29, name: 'Android 10', minRAM: 6, recRAM: 8, unsupported: 'Indisponible sur cette machine : l\'encodeur H.264 de l\'émulateur Android 10 (API 29) échoue (screenrecord : Encoder failed err=-38) → aucune image, écran blanc. Utilisez Android 11+.' },
+  { api: 30, name: 'Android 11', minRAM: 8, recRAM: 10, tag: 'Le plus ancien supporté' },
   { api: 30, name: 'Android 11', minRAM: 8, recRAM: 10 },
   { api: 31, name: 'Android 12', minRAM: 8, recRAM: 12 },
   { api: 32, name: 'Android 12L', minRAM: 8, recRAM: 12 },
@@ -25,9 +25,9 @@ const VERSIONS = [
 // Images ARM64 (arm64-v8a) disponibles depuis l'API 21 (vérifié via sdkmanager --list).
 // Sur un Mac Apple Silicon (arm64), seules les images arm64 peuvent tourner nativement.
 const ARM64_MIN_API = 21;
-// Version minimale supportée : Android 10 (API 29). Android 9 (API 28) retiré car
-// l'encodeur H.264 de l'émulateur API 28 arm64 échoue (0x80000000) → écran blanc.
-const MIN_API = 29;
+// Version minimale supportée : Android 11 (API 30). Android 9/10 retirés car
+// l'encodeur H.264 de leurs images émulateur échoue sur cette machine → écran blanc.
+const MIN_API = 30;
 
 const fmt = (n) => (n === null || n === undefined ? '?' : String(Math.round(n * 10) / 10).replace('.', ','));
 
