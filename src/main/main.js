@@ -208,7 +208,8 @@ ipcMain.handle('preview:open', async () => {
     fitToScreen: '1',
     ws: `wss://localhost:${P.port}/?action=goog-device-list&token=${encodeURIComponent(token)}`,
   });
-  const url = `https://localhost:${P.port}/?token=${encodeURIComponent(token)}/#!${params.toString()}`;
+  // ⚠ pas de "/" entre le token et "#!" : sinon searchParams.get("token") renvoie "TOKEN/" → 403
+  const url = `https://localhost:${P.port}/?token=${encodeURIComponent(token)}#!${params.toString()}`;
   // session dédiée qui accepte le certificat auto-signé (localhost uniquement)
   const ses = session.fromPartition('persist:droidweb-preview');
   ses.setCertificateVerifyProc((req, cb) => cb(0));

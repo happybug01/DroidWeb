@@ -256,7 +256,8 @@ function streamHref(serial){
   var p = new URLSearchParams({action:'stream', udid:serial, player:pickPlayer(), ws:'wss://'+location.hostname+':${P.port}/?action=goog-device-list&token='+encodeURIComponent(TOKEN), fitToScreen:'1'});
   var qs = qsFromQ(q); if (qs) p.set('__dummy',''); // placeholder
   var extra = qs ? '&'+qs : '';
-  var href = WS_BASE + '/?token=' + encodeURIComponent(TOKEN) + '/#!' + p.toString().replace('__dummy=&','') + extra;
+  // ⚠ pas de "/" entre le token et "#!" : sinon le token est lu "TOKEN/" → 403 côté ws-scrcpy
+  var href = WS_BASE + '/?token=' + encodeURIComponent(TOKEN) + '#!' + p.toString().replace('__dummy=&','') + extra;
   try { localStorage.setItem('droidweb-last-udid', serial); } catch(e){}
   return href;
 }
