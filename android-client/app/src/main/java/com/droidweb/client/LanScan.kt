@@ -67,6 +67,24 @@ object LanScan {
             .build()
     }
 
+    /**
+     * Récupère l'appairage (token + empreinte SPKI du certificat) d'un serveur DroidWeb connu.
+     * Client HTTPS trust-all : on ne connaît pas encore l'empreinte à ce stade (TOFU sur le LAN,
+     * même périmètre de confiance que le QR code). Utilisé pour l'auto-réparation du pinning.
+     */
+    fun pairInfo(host: String, portalPort: Int = 8001): LanServer? {
+        val d = getJson(trustAllClient, "https://$host:$portalPort/api/discover") ?: return null
+        if (d.optString("app") != "DroidWeb") return null
+        val pj = getJson(trustAllClient, "https://$host:$portalPort/api/pairinfo") ?: return null
+        return LanServer(
+            host = host,
+            version = d.optString("version", pj.optString("version", "?")),
+            token = pj.optString("token", ""),
+            fp = pj.optString("fp", ""),
+            streamPort = pj.optInt("streamPort", d.optInt("streamPort", 8000)),
+        )
+    }
+
     private fun getJson(client: OkHttpClient, url: String): JSONObject? {
         try {
             client.newCall(Request.Builder().url(url).build()).execute().use { r ->

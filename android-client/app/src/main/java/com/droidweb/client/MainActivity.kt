@@ -92,9 +92,26 @@ fun App() {
             if (server.isBlank() || token.isBlank()) { connMsg.value = "❌ Pas appairé : scannez d'abord le QR code affiché sur l'ordinateur."; return@launch }
             val host = server.substringBefore(":")
             val portalPort = server.substringAfter(":", "8001").toIntOrNull() ?: 8001
-            val fp = prefs.getString("fp", "") ?: ""
+            var fp = prefs.getString("fp", "") ?: ""
             val qpreset = prefs.getString("qpreset", "auto") ?: "auto"
-            val d = NativePlayer.discover(host, portalPort, token, fp)
+            var d = NativePlayer.discover(host, portalPort, token, fp)
+            // Auto-réparation : si le pinning échoue (empreinte changée, ex. mise à jour du PC),
+            // on re-récupère l'appairage frais via /api/pairinfo puis on réessaie une fois.
+            if (!d.ok && d.error.contains("pinning", ignoreCase = true)) {
+                connMsg.value = "🔄 Empreinte du certificat obsolète — re-appairage automatique…"
+                try {
+                    val fresh = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        LanScan.pairInfo(host, portalPort)
+                    }
+                    if (fresh != null && fresh.fp.isNotBlank()) {
+                        fp = fresh.fp
+                        prefs.edit().putString("fp", fp).apply()
+                        if (fresh.token.isNotBlank()) prefs.edit().putString("token", fresh.token).apply()
+                        connMsg.value = "✅ Nouvelle empreinte enregistrée — nouvel essai…"
+                        d = NativePlayer.discover(host, portalPort, prefs.getString("token", token) ?: token, fp)
+                    }
+                } catch (_: Exception) {}
+            }
             if (!d.ok) { connMsg.value = "❌ ${d.error}"; return@launch }
             connMsg.value = "✅ Appareil trouvé : ${d.serial} (${d.model}) — ouverture du lecteur natif…"
             screen = Screen.NativePlayer(host, portalPort, d.streamPort, d.serial, token, fp, qpreset)
