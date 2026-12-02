@@ -27,7 +27,7 @@ function listAvds() {
       let api = null, imageType = null, arch = null;
       try {
         const cfg = fs.readFileSync(path.join(P.avdHome, name + '.avd', 'config.ini'), 'utf8');
-        const m = cfg.match(/image\.sysdir\.1=system-images\/android-(\d+)\/([^/]+)\/([^/]+)/);
+        const m = cfg.match(/image\.sysdir\.1\s*=\s*system-images\/android-(\d+)\/([^/]+)\/([^/]+)/);
         if (m) { api = parseInt(m[1], 10); imageType = m[2]; arch = m[3]; }
       } catch {}
       out.push({ name, api, imageType, arch });
@@ -44,8 +44,9 @@ function selectedAvd() {
   return st.avd || (avds[0] && avds[0].name) || null;
 }
 
-// Supprime automatiquement les AVD Android < 11 (API < 30) : l'encodeur H.264 de
-// l'émulateur API 28 échoue (0x80000000) → écran blanc, ces appareils sont inutilisables.
+// Supprime automatiquement les AVD invalides ou obsolètes :
+// - API < 30 (Android 9/10) : encodeur H.264 de l'émulateur cassé → écran blanc
+// - image système absente du disque (ex. images android-28/29 supprimées)
 let avdPurgeDone = false;
 function purgeUnsupportedAvds(log = () => {}) {
   if (avdPurgeDone) return;
@@ -54,8 +55,15 @@ function purgeUnsupportedAvds(log = () => {}) {
     const MIN_API = 30;
     const st = loadState();
     for (const a of listAvds()) {
-      if (a.api && a.api < MIN_API) {
-        log(`🗑 Suppression de l'appareil « ${a.name} » (Android API ${a.api} < ${MIN_API} : encodeur H.264 cassé, écran blanc)`);
+      let obsolete = false, why = '';
+      if (!a.api) { obsolete = true; why = 'config.ini illisible (API inconnue)'; }
+      else if (a.api < MIN_API) { obsolete = true; why = `Android API ${a.api} < ${MIN_API} : encodeur H.264 cassé, écran blanc`; }
+      if (a.api && a.imageType && a.arch) {
+        const imgDir = path.join(P.sdk, 'system-images', `android-${a.api}`, a.imageType, a.arch);
+        if (!fs.existsSync(imgDir)) { obsolete = true; why = `image système manquante (${imgDir})`; }
+      }
+      if (obsolete) {
+        log(`🗑 Suppression de l'appareil « ${a.name} » (${why})`);
         try { fs.rmSync(path.join(P.avdHome, a.name + '.ini'), { force: true }); } catch {}
         try { fs.rmSync(path.join(P.avdHome, a.name + '.avd'), { recursive: true, force: true }); } catch {}
         if (st.selectedAvd === a.name || st.avd === a.name) {
