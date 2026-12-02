@@ -112,6 +112,7 @@ fun ConnectScreen(
     onBench: () -> Unit,
     onScanQr: () -> Unit = {},
     onConnectNative: () -> Unit = {},
+    connMsg: androidx.compose.runtime.MutableState<String> = androidx.compose.runtime.mutableStateOf(""),
 ) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("droidweb", Context.MODE_PRIVATE) }
@@ -222,6 +223,10 @@ fun ConnectScreen(
                     if (token.isNotBlank()) {
                         Spacer(Modifier.height(6.dp))
                         Text("🔐 Appairé (token présent) — connexion chiffrée HTTPS + certificat épinglé.", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                    if (connMsg.value.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(connMsg.value, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary, softWrap = true)
                     }
                     Spacer(Modifier.height(12.dp))
                     Text("Qualité vidéo (mémorisée) :", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)

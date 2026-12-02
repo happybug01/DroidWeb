@@ -225,7 +225,7 @@ ipcMain.handle('preview:frame', async () => {
   const serial = await previewSerial();
   if (!serial) return { ok: false, error: 'pas d\'appareil' };
   return await new Promise((resolve) => {
-    execFile(adbBin(), ['-s', serial, 'exec-out', 'screencap', '-p'], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: 8000 }, (err, stdout) => {
+    execFile(adbBin(), ['-s', serial, 'exec-out', 'screencap', '-p'], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: 8000 }, async (err, stdout) => {
       if (err || !stdout || !stdout.length) return resolve({ ok: false, error: String(err && err.message || 'screencap vide').slice(0, 120) });
       let w = 0, h = 0;
       try {
@@ -233,6 +233,14 @@ ipcMain.handle('preview:frame', async () => {
         w = stdout.readUInt32BE(16); h = stdout.readUInt32BE(20);
       } catch {}
       frameCount++;
+      if (!w || !h) {
+        // repli : taille via wm size
+        try {
+          const s = await emu.adb(['-s', serial, 'shell', 'wm', 'size']);
+          const m = s.match(/(\d+)x(\d+)/);
+          if (m) { w = parseInt(m[1], 10); h = parseInt(m[2], 10); }
+        } catch {}
+      }
       resolve({ ok: true, data: stdout.toString('base64'), w, h, n: frameCount });
     });
   });

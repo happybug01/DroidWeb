@@ -128,7 +128,7 @@ class NativePlayer(
     )
     val ui = MutableStateFlow(UiState())
 
-    data class Discovered(val serial: String, val streamPort: Int, val model: String)
+    data class Discovered(val ok: Boolean, val serial: String = "", val streamPort: Int = 8000, val model: String = "", val error: String = "")
 
     companion object {
         /** Client OkHttp : certificat auto-signé accepté MAIS épinglé (SHA-256) → anti-MITM. */
@@ -153,24 +153,27 @@ class NativePlayer(
         }
 
         /** Interroge le portail PC (HTTPS épinglé) : liste des Android + port du flux vidéo. */
-        suspend fun discover(host: String, portalPort: Int, token: String, fp: String?): Discovered? {
+        suspend fun discover(host: String, portalPort: Int, token: String, fp: String?): Discovered {
             return kotlinx.coroutines.withContext(Dispatchers.IO) {
                 try {
                     val url = "https://$host:$portalPort/api/devices?token=${URLEncoder.encode(token, "UTF-8")}"
                     val req = Request.Builder().url(url).header("x-droidweb-token", token).build()
                     pinnedClient(host, fp).newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@withContext null
+                        if (!resp.isSuccessful) return@withContext Discovered(false, error = "HTTP ${resp.code} du portail $host:$portalPort (token ? certificat ?)")
                         val obj = JSONObject(resp.body!!.string())
                         val arr = obj.getJSONArray("devices")
-                        if (arr.length() == 0) return@withContext null
+                        if (arr.length() == 0) return@withContext Discovered(false, error = "Aucun appareil Android détecté sur le PC — démarrez l'émulateur dans l'app.")
                         val d = arr.getJSONObject(0)
                         Discovered(
+                            ok = true,
                             serial = d.getString("serial"),
                             streamPort = obj.optInt("port", 8000),
                             model = d.optString("model", ""),
                         )
                     }
-                } catch (e: Exception) { null }
+                } catch (e: Exception) {
+                    Discovered(false, error = "Connexion au PC impossible (${e.message ?: e.javaClass.simpleName}) — même Wi-Fi ? pare-feu ? certificat épinglé ?")
+                }
             }
         }
     }

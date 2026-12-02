@@ -82,18 +82,22 @@ fun App() {
     }
 
     // Connexion NATIVE (lecteur embarqué, pas une WebView) : lit le QR/prefs, découvre l'Android via le portail
+    val connMsg = mutableStateOf("")
     fun connectNative() {
         scope.launch {
+            connMsg.value = "🔍 Recherche de l'Android sur l'ordinateur…"
             val prefs = ctx.getSharedPreferences("droidweb", android.content.Context.MODE_PRIVATE)
-            val server = prefs.getString("server", "") ?: return@launch
-            val token = prefs.getString("token", "") ?: return@launch
-            if (server.isBlank() || token.isBlank()) return@launch
+            val server = prefs.getString("server", "") ?: ""
+            val token = prefs.getString("token", "") ?: ""
+            if (server.isBlank() || token.isBlank()) { connMsg.value = "❌ Pas appairé : scannez d'abord le QR code affiché sur l'ordinateur."; return@launch }
             val host = server.substringBefore(":")
             val portalPort = server.substringAfter(":", "8001").toIntOrNull() ?: 8001
             val fp = prefs.getString("fp", "") ?: ""
             val qpreset = prefs.getString("qpreset", "auto") ?: "auto"
             val d = NativePlayer.discover(host, portalPort, token, fp)
-            if (d != null) screen = Screen.NativePlayer(host, portalPort, d.streamPort, d.serial, token, fp, qpreset)
+            if (!d.ok) { connMsg.value = "❌ ${d.error}"; return@launch }
+            connMsg.value = "✅ Appareil trouvé : ${d.serial} (${d.model}) — ouverture du lecteur natif…"
+            screen = Screen.NativePlayer(host, portalPort, d.streamPort, d.serial, token, fp, qpreset)
         }
     }
 
@@ -105,6 +109,7 @@ fun App() {
             is Screen.Connect -> ConnectScreen(
                 onConnect = { url -> screen = Screen.Player(url) },
                 onConnectNative = { connectNative() },
+                connMsg = connMsg,
                 onBench = { screen = Screen.Bench },
                 onScanQr = { screen = Screen.QrScan }
             )
