@@ -167,12 +167,11 @@ async function installInterne(opts) {
   });
 
   // 5. Paquets : platform-tools, emulator, image système choisie.
-  //    Repli automatique de canal si l'image demandée n'existe pas pour cet API/arch.
-  //    IMPORTANT : on préfère 'google_apis' à l'AOSP 'default' — sur certaines images AOSP
-  //    (ex. android-28 default arm64-v8a) l'encodeur H.264 C2 échoue (0x80000000) et
-  //    scrcpy ne produit aucune image (écran blanc). Les images google_apis ont un
-  //    encodeur logiciel fonctionnel. L'AOSP 'default' n'est utilisé qu'en dernier recours.
-  const channels = [...new Set(['google_apis', opts.imageType, 'default'])];
+  //    Le canal demandé par l'utilisateur est tenté EN PREMIER (choix « sans Google » respecté).
+  //    Repli sur les autres canaux uniquement si l'image demandée n'existe pas pour cet API/arch.
+  //    Note : les vieilles images AOSP (android-28/29) avaient un encodeur H.264 cassé → écran blanc,
+  //    mais elles sont de toute façon indisponibles (min API 30) ; à partir d'API 30 l'AOSP arm64 encode correctement.
+  const channels = [...new Set([opts.imageType, 'google_apis', 'google_apis_playstore', 'default'])];
   let pkg = null;
   for (const ch of channels) {
     const cand = `system-images;android-${opts.api};${ch};${opts.imageArch}`;
@@ -187,15 +186,25 @@ async function installInterne(opts) {
     try { execFileSync('chmod', ['-R', '+x', path.join(P.sdk, 'platform-tools')]); } catch {}
   }
 
-  // 6. Création de l'AVD
+  // 6. Création de l'AVD.
+  //    Si l'AVD existe déjà mais avec un AUTRE canal d'image (ex. google_apis alors que
+  //    l'utilisateur demande « sans Google »), on le recrée avec --force pour que le choix soit réel.
   const avdName = `droidweb${opts.api}`;
   const avdIni = path.join(P.avdHome, avdName + '.ini');
-  if (!fs.existsSync(avdIni)) {
-    log(`📱 Création de l'appareil virtuel « ${avdName} » ...`);
+  const cfgPath = path.join(P.avdHome, avdName + '.avd', 'config.ini');
+  const wantedChannel = pkg.split(';')[2]; // system-images;android-X;CHANNEL;arch
+  let avdChannel = null;
+  if (fs.existsSync(cfgPath)) {
+    const m = fs.readFileSync(cfgPath, 'utf8').match(/image\.sysdir\.1\s*=\s*system-images\/android-\d+\/([^/]+)\//);
+    avdChannel = m ? m[1] : null;
+  }
+  if (!fs.existsSync(avdIni) || (avdChannel && avdChannel !== wantedChannel)) {
+    if (avdChannel && avdChannel !== wantedChannel) log(`♻️ L'appareil « ${avdName} » existe en « ${avdChannel} » : recréation en « ${wantedChannel} » (votre choix actuel) ...`);
+    else log(`📱 Création de l'appareil virtuel « ${avdName} » ...`);
     const r2 = await run(avdman, ['create', 'avd', '-n', avdName, '-k', pkg, '-d', 'pixel', '--force'], { input: 'no\n' });
     if (r2.code !== 0 && !fs.existsSync(avdIni)) throw new Error('Échec avdmanager : ' + r2.out.slice(-500));
   }
-  const cfg = path.join(P.avdHome, avdName + '.avd', 'config.ini');
+  const cfg = cfgPath;
   if (fs.existsSync(cfg)) {
     let c = fs.readFileSync(cfg, 'utf8');
     const ram = `hw.ramSize=${opts.ramMB || 3072}`;
