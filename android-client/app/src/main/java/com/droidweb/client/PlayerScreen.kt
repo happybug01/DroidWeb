@@ -43,7 +43,8 @@ private fun serverFingerprint(pageUrl: String): String? {
             s.startHandshake()
             val cert = s.session.peerCertificates.firstOrNull() as? java.security.cert.X509Certificate ?: return null
             val md = java.security.MessageDigest.getInstance("SHA-256")
-            "sha256/" + android.util.Base64.encodeToString(md.digest(cert.encoded), android.util.Base64.NO_WRAP)
+            // Hash de la CLÉ PUBLIQUE (SPKI) — même format que le pin OkHttp du lecteur natif
+            "sha256/" + android.util.Base64.encodeToString(md.digest(cert.publicKey.encoded), android.util.Base64.NO_WRAP)
         }
     } catch (_: Exception) { null }
 }

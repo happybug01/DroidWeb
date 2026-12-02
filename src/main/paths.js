@@ -33,12 +33,22 @@ function pairToken() {
 }
 
 function certFingerprint() {
-  // SHA-256 du certificat DER (pour le pinning côté client mobile)
+  // Empreinte de pinning au format OkHttp : sha256/<base64(SHA-256(SPKI DER))> —
+  // c'est le hash de la CLÉ PUBLIQUE (SubjectPublicKeyInfo), PAS du certificat entier.
+  // OkHttp CertificatePinner exige exactement ce format, sinon "Certificate pinning failure".
   try {
-    const { execSync } = require('child_process');
-    const out = execSync(`openssl x509 -in "${path.join(P.certs, 'cert.pem')}" -outform DER | openssl dgst -sha256 -binary | openssl base64`, { encoding: 'utf8' });
-    return 'sha256/' + out.trim();
-  } catch { return null; }
+    const crypto = require('crypto');
+    const pem = fs.readFileSync(path.join(P.certs, 'cert.pem'), 'utf8');
+    const spki = new crypto.X509Certificate(pem).publicKey.export({ format: 'der', type: 'spki' });
+    return 'sha256/' + crypto.createHash('sha256').update(spki).digest('base64');
+  } catch {
+    // Repli openssl (macOS/Linux) si crypto.X509Certificate indisponible
+    try {
+      const { execSync } = require('child_process');
+      const out = execSync(`openssl x509 -in "${path.join(P.certs, 'cert.pem')}" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64`, { encoding: 'utf8' });
+      return 'sha256/' + out.trim();
+    } catch { return null; }
+  }
 }
 
 function ensureDirs() {
