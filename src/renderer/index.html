@@ -110,7 +110,25 @@
     <!-- Émulateur -->
     <section class="page" id="page-emulator">
       <h1>Émulateur</h1>
-      <p class="lead">Démarrez le vrai Android, puis connectez-vous depuis n'importe quel appareil du même Wi-Fi.</p>
+      <p class="lead">Démarrez le vrai Android, puis choisissez comment y accéder depuis un téléphone.</p>
+      <div class="card" id="netmode-card">
+        <h3>🌐 Comment joindre cet ordinateur depuis le téléphone</h3>
+        <label class="radio"><input type="radio" name="netmode" value="wifi" checked>
+          <span><b>📶 Wi-Fi local</b> — le téléphone est sur le même Wi-Fi : QR code ci-dessous ou « 🔍 Scanner mon réseau » dans l'app mobile.</span></label>
+        <label class="radio"><input type="radio" name="netmode" value="internet">
+          <span><b>🌍 Internet</b> — n'importe où (4G/5G) via un tunnel Cloudflare gratuit : génère une URL publique + un QR « Accès Internet ».</span></label>
+        <div class="row" style="gap:10px;align-items:center;margin-top:8px">
+          <button class="btn primary" id="btn-tunnel">🌍 Activer l'accès Internet</button>
+          <span class="hint" id="tunnel-state">inactif</span>
+        </div>
+        <div id="tunnel-info" class="hidden" style="margin-top:12px">
+          <p class="hint">URL publique (valable tant que l'app tourne) :</p>
+          <p><code id="tunnel-url" style="font-size:15px"></code>
+            <button class="btn ghost" id="btn-tunnel-copy">📋 Copier</button></p>
+          <p class="hint">Scannez ce QR avec l'app mobile (« 📷 Scanner le QR code ») pour vous connecter depuis Internet :</p>
+          <img id="tunnel-qr" alt="QR accès Internet" style="width:220px;height:220px;background:#fff;padding:8px;border-radius:12px">
+        </div>
+      </div>
       <div class="card">
         <h3>📱 Appareil installé à lancer</h3>
         <select id="sel-avd" style="min-width:280px"></select>
@@ -176,20 +194,9 @@
         <h3>▶ Android actifs en ce moment <span class="hint" style="display:inline">(rafraîchi automatiquement)</span></h3>
         <div id="portal-devices" class="apk-list"><div class="hint">Chargement…</div></div>
       </div>
-      <div class="card" id="tunnel-card">
-        <h3>🌍 Accès depuis Internet (tunnel Cloudflare, gratuit)</h3>
-        <p class="hint">Génère une URL publique (<code>https://….trycloudflare.com</code>) : vous pouvez alors contrôler l'Android depuis la 4G/5G, n'importe où. Connexion chiffrée TLS avec un vrai certificat (Cloudflare) + token d'appairage. Activez uniquement quand vous en avez besoin.</p>
-        <div class="row" style="gap:10px;align-items:center">
-          <button class="btn primary" id="btn-tunnel">🌍 Activer l'accès Internet</button>
-          <span class="hint" id="tunnel-state">inactif</span>
-        </div>
-        <div id="tunnel-info" class="hidden" style="margin-top:12px">
-          <p class="hint">URL publique :</p>
-          <p><code id="tunnel-url" style="font-size:15px"></code>
-            <button class="btn ghost" id="btn-tunnel-copy">📋 Copier</button></p>
-          <p class="hint">Scannez ce QR avec l'app mobile (<b>Scanner le QR code</b>) pour vous connecter depuis Internet :</p>
-          <img id="tunnel-qr" alt="QR accès Internet" style="width:220px;height:220px;background:#fff;padding:8px;border-radius:12px">
-        </div>
+      <div class="card">
+        <h3>🌍 Accès depuis Internet</h3>
+        <p class="hint">Pour contrôler l'Android depuis la 4G/5G (n'importe où) : allez dans l'onglet « ▶️ Émulateur » → « 🌐 Comment joindre cet ordinateur » → choisissez <b>🌍 Internet</b>.</p>
       </div>
       <div class="card">
         <h3>📱 Application mobile DroidWeb Client</h3>

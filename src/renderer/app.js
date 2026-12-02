@@ -114,6 +114,7 @@ $('#btn-install').addEventListener('click', async () => {
 
 // ---------- Émulateur ----------
 async function refreshEmu() {
+  refreshNetMode();
   const s = await window.droid.emuStatus();
   $('#status-pill').textContent = s.emulatorRunning ? 'Émulateur en marche' : 'Émulateur arrêté';
   $('#status-pill').className = 'pill ' + (s.emulatorRunning ? 'pill-on' : 'pill-off');
@@ -229,12 +230,29 @@ $('#btn-portal-copy').addEventListener('click', async () => {
 $('#portal-url').addEventListener('click', (e) => { navigator.clipboard.writeText(e.target.textContent); });
 setInterval(() => { if ($('#page-portal').classList.contains('active')) refreshPortal(); }, 5000);
 
-// ---------- Tunnel Internet ----------
-$('#btn-tunnel').addEventListener('click', async () => {
-  const ts = await window.droid.tunnelStatus();
-  if (ts.active) {
-    await window.droid.tunnelStop();
-  } else {
+// ---------- Tunnel Internet (sélecteur Wi-Fi / Internet dans l'onglet Émulateur) ----------
+async function refreshNetMode() {
+  try {
+    const ts = await window.droid.tunnelStatus();
+    const radio = document.querySelector('input[name="netmode"]:checked');
+    // Ne pas écraser le choix de l'utilisateur pendant la création du tunnel
+    if (ts.active && radio && radio.value !== 'internet') radio.checked = false, document.querySelector('input[name="netmode"][value="internet"]').checked = true;
+    if (!ts.active && radio && radio.value === 'internet' && $('#tunnel-state').textContent.includes('⏳')) return; // création en cours
+    $('#tunnel-state').textContent = ts.active ? '🟢 actif' : 'inactif';
+    $('#btn-tunnel').textContent = ts.active ? '⏹ Désactiver l\'accès Internet' : '🌍 Activer l\'accès Internet';
+    $('#btn-tunnel').disabled = $('#tunnel-state').textContent.includes('⏳');
+    if (ts.active && ts.url) {
+      $('#tunnel-info').classList.remove('hidden');
+      $('#tunnel-url').textContent = ts.url;
+    } else if (!ts.active) {
+      $('#tunnel-info').classList.add('hidden');
+    }
+  } catch {}
+}
+async function setInternetMode(on) {
+  const radio = document.querySelector('input[name="netmode"][value="internet"]');
+  if (on) {
+    if (radio) radio.checked = true;
     $('#btn-tunnel').disabled = true;
     $('#tunnel-state').textContent = '⏳ création du tunnel Cloudflare…';
     try {
@@ -246,10 +264,23 @@ $('#btn-tunnel').addEventListener('click', async () => {
       }
     } catch (e) {
       $('#tunnel-state').textContent = '❌ ' + (e.message || 'échec du tunnel');
+      const wifi = document.querySelector('input[name="netmode"][value="wifi"]');
+      if (wifi) wifi.checked = true;
     }
     $('#btn-tunnel').disabled = false;
+  } else {
+    const wifi = document.querySelector('input[name="netmode"][value="wifi"]');
+    if (wifi) wifi.checked = true;
+    await window.droid.tunnelStop();
   }
-  refreshPortal();
+  refreshNetMode();
+}
+document.querySelectorAll('input[name="netmode"]').forEach((r) => {
+  r.addEventListener('change', () => { if (r.checked) setInternetMode(r.value === 'internet'); });
+});
+$('#btn-tunnel').addEventListener('click', async () => {
+  const ts = await window.droid.tunnelStatus();
+  await setInternetMode(!ts.active);
 });
 $('#btn-tunnel-copy').addEventListener('click', () => {
   const u = $('#tunnel-url').textContent;
