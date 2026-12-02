@@ -118,3 +118,12 @@ for pair in "${ALIAS[@]}"; do
 done
 
 echo "✅ Publié : https://github.com/$REPO/releases/tag/$VERSION"
+
+# 🧹 Nettoyage stockage : garde uniquement les binaires de la version courante dans dist/
+# (les anciennes versions s'empilaient : ~1,5 Go par version). Les .yml latest-* et
+# builder-debug.yml sont conservés (ils servent electron-builder), LISEZMOI aussi.
+echo "🧹 Nettoyage de dist/ (garde uniquement la v$V) ..."
+cd dist
+find . -maxdepth 1 ! -name "*${V}*" ! -name "latest*.yml" ! -name "builder-debug.yml" ! -name "LISEZMOI.txt" ! -name "." -exec rm -rf {} + 2>/dev/null || true
+cd ..
+echo "   dist/ : $(du -sh dist 2>/dev/null | cut -f1) restante(s)"
