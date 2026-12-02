@@ -49,62 +49,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.NetworkInterface
-import java.net.Socket
 
 private const val PORT = 8000
 private const val PORTAL_PORT = 8001
 
 private val Q_PRESETS = listOf("auto" to "🤖 Auto", "haute" to "✨ Haute", "latence" to "⚡ Latence")
-
-private fun localIpv4(): String? {
-    try {
-        val ifs = NetworkInterface.getNetworkInterfaces()
-        while (ifs.hasMoreElements()) {
-            val nif = ifs.nextElement()
-            if (!nif.isUp || nif.isLoopback) continue
-            val addrs = nif.inetAddresses
-            while (addrs.hasMoreElements()) {
-                val a = addrs.nextElement()
-                if (!a.isLoopbackAddress && a.hostAddress.contains('.')) return a.hostAddress
-            }
-        }
-    } catch (_: Exception) {}
-    return null
-}
-
-private fun scanNetwork(onProgress: (Int) -> Unit): List<String> = run {
-    val ip = localIpv4() ?: return emptyList()
-    val prefix = ip.substringBeforeLast('.')
-    val found = mutableListOf<String>()
-    val jobs = (1..254).flatMap { i ->
-        listOf(PORT, PORTAL_PORT).map { port ->
-            Thread {
-                try {
-                    val s = Socket()
-                    s.connect(InetSocketAddress("$prefix.$i", port), 120)
-                    s.close()
-                    synchronized(found) { found.add("$prefix.$i:$port") }
-                } catch (_: Exception) {}
-            }
-        }
-    }
-    var started = 0
-    jobs.chunked(48).forEach { chunk ->
-        chunk.forEach { it.start() }
-        chunk.forEach { it.join() }
-        started += chunk.size
-        onProgress(started * 100 / 254)
-    }
-    found.sorted()
-}
 
 @Composable
 fun ConnectScreen(
@@ -126,7 +76,7 @@ fun ConnectScreen(
     }
     var scanning by remember { mutableStateOf(false) }
     var scanProgress by remember { mutableStateOf(0) }
-    var found by remember { mutableStateOf<List<String>>(emptyList()) }
+    var found by remember { mutableStateOf<List<LanServer>>(emptyList()) }
     val scope = rememberCoroutineScope()
 
     Box(
@@ -249,10 +199,9 @@ fun ConnectScreen(
                             onClick = {
                                 scanning = true
                                 found = emptyList()
+                                scanProgress = 0
                                 scope.launch {
-                                    val res = withContext(Dispatchers.Default) {
-                                        scanNetwork { p -> scanProgress = p }
-                                    }
+                                    val res = LanScan.scan(PORTAL_PORT) { p -> scanProgress = p }
                                     found = res
                                     scanning = false
                                 }
@@ -315,24 +264,48 @@ fun ConnectScreen(
                     }
                     if (found.isNotEmpty()) {
                         Spacer(Modifier.height(14.dp))
-                        Text("Serveurs trouvés :", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        LazyColumn(modifier = Modifier.heightIn(max = 160.dp)) {
-                            items(found) { f ->
-                                Text(
-                                    "🖥 $f",
+                        Text("Ordinateurs DroidWeb trouvés — touchez pour vous connecter :", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        LazyColumn(modifier = Modifier.heightIn(max = 200.dp)) {
+                            items(found) { s ->
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { server = f; prefs.edit().putString("server", f).apply() }
-                                        .padding(vertical = 8.dp),
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    fontSize = 14.sp
-                                )
+                                        .clickable {
+                                            // Appairage complet (token + empreinte) → lecteur natif direct
+                                            val srv = "${s.host}:${s.streamPort}"
+                                            server = srv
+                                            token = s.token
+                                            prefs.edit()
+                                                .putString("server", srv)
+                                                .putString("token", s.token)
+                                                .putString("fp", s.fp)
+                                                .apply()
+                                            if (s.token.isNotBlank()) onConnectNative()
+                                        }
+                                        .padding(vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        "🖥 ${s.host} — DroidWeb v${s.version}" + (if (s.token.isNotBlank()) " 🔐 appairage trouvé" else ""),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        "portail ${s.host}:$PORTAL_PORT · flux :${s.streamPort}",
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                        fontSize = 11.sp
+                                    )
+                                }
                             }
                         }
                     }
                     if (scanning && found.isEmpty()) {
                         Spacer(Modifier.height(10.dp))
-                        Text("Scan du réseau local en cours…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                        Text("Scan du réseau local en cours… $scanProgress%", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                    }
+                    if (!scanning && scanProgress == 100 && found.isEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text("Aucun ordinateur DroidWeb trouvé sur ce Wi-Fi. Vérifiez que l'app DroidWeb tourne sur l'ordinateur (onglet Portail).", fontSize = 12.sp, softWrap = true, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                     }
                 }
             }

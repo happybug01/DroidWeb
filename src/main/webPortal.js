@@ -13,6 +13,7 @@ const { WebSocketServer } = require('ws');
 const { P, loadState, pairToken, certFingerprint } = require('./paths');
 const emu = require('./emulatorControl');
 const audioBridge = require('./audioBridge');
+const APP_VERSION = require('../../package.json').version;
 
 function ensureCerts() {
   // Certificat auto-signé embarqué (assets/certs) copié dans ~/DroidWeb/certs
@@ -394,17 +395,28 @@ async function handle(req, res) {
     return;
   }
 
+  // Découverte LAN (bouton « Scanner mon réseau » de l'app mobile) : infos PUBLIQUES, sans token.
+  // Sert uniquement à identifier un ordinateur DroidWeb sur le même Wi-Fi.
+  if (url.pathname === '/api/discover') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ app: 'DroidWeb', version: APP_VERSION, portalPort: P.portalPort, streamPort: P.port }));
+    return;
+  }
+
+  // Appairage : même contenu que le QR code affiché sur l'ordinateur (token + empreinte du certificat).
+  // Public sur le LAN : le scan réseau et le QR ont le même périmètre de confiance (même Wi-Fi).
+  if (url.pathname === '/api/pairinfo') {
+    const ip = (req.socket.remoteAddress || '').replace('::ffff:', '');
+    console.log(`[pairinfo] appairage demandé depuis ${ip}`);
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ app: 'DroidWeb', version: APP_VERSION, token: pairToken(), fp: certFingerprint(), port: P.portalPort, streamPort: P.port }));
+    return;
+  }
+
   // Sécurité : token d'appairage requis (affiché en QR dans l'app PC)
   if (!checkToken(req, url)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('🔒 Token DroidWeb invalide. Scannez le QR code affiché dans l\'application DroidWeb sur l\'ordinateur.');
-    return;
-  }
-
-  if (url.pathname === '/api/pairinfo') {
-    const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ token: pairToken(), fp: certFingerprint(), port: P.portalPort, streamPort: P.port }));
     return;
   }
 

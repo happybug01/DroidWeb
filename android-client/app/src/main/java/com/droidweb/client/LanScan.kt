@@ -1,0 +1,130 @@
+package com.droidweb.client
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.Socket
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import java.util.Collections
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
+
+/** Un ordinateur DroidWeb trouvé sur le réseau local. */
+data class LanServer(
+    val host: String,
+    val version: String,
+    val token: String,
+    val fp: String,
+    val streamPort: Int,
+)
+
+/**
+ * Scan du réseau local (même Wi-Fi) à la recherche d'un ordinateur DroidWeb.
+ * Étape 1 : sonde TCP rapide du port portail (8001) sur le /24.
+ * Étape 2 : GET https://IP:8001/api/discover (identification) puis /api/pairinfo
+ *           (token + empreinte certificat — mêmes infos que le QR code).
+ * Le client HTTPS de sonde accepte tout certificat : on ne connaît pas encore
+ * l'empreinte à ce stade. Le vrai flux vidéo utilisera, lui, le certificat ÉPINGLÉ.
+ */
+object LanScan {
+
+    private fun localIpv4(): String? {
+        try {
+            val ifs = NetworkInterface.getNetworkInterfaces()
+            while (ifs.hasMoreElements()) {
+                val nif = ifs.nextElement()
+                if (!nif.isUp || nif.isLoopback) continue
+                val addrs = nif.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val a = addrs.nextElement()
+                    if (!a.isLoopbackAddress && a.hostAddress.contains('.')) return a.hostAddress
+                }
+            }
+        } catch (_: Exception) {}
+        return null
+    }
+
+    private val trustAllClient: OkHttpClient by lazy {
+        val tm = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val sc = SSLContext.getInstance("TLS")
+        sc.init(null, arrayOf(tm), SecureRandom())
+        OkHttpClient.Builder()
+            .sslSocketFactory(sc.socketFactory, tm)
+            .hostnameVerifier { _, _ -> true }
+            .connectTimeout(900, TimeUnit.MILLISECONDS)
+            .readTimeout(1500, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
+    private fun getJson(client: OkHttpClient, url: String): JSONObject? {
+        try {
+            client.newCall(Request.Builder().url(url).build()).execute().use { r ->
+                if (!r.isSuccessful) return null
+                val body = r.body?.string() ?: return null
+                return JSONObject(body)
+            }
+        } catch (_: Exception) {
+            return null
+        }
+    }
+
+    suspend fun scan(portalPort: Int = 8001, onProgress: (Int) -> Unit): List<LanServer> =
+        withContext(Dispatchers.IO) {
+            val ip = localIpv4() ?: return@withContext emptyList()
+            val prefix = ip.substringBeforeLast('.')
+
+            // Étape 1 : quels hôtes ont le port portail ouvert ?
+            val open = Collections.synchronizedList(mutableListOf<String>())
+            val pool = Executors.newFixedThreadPool(48)
+            val probes = (1..254).map { i ->
+                pool.submit {
+                    try {
+                        Socket().use { s ->
+                            s.connect(InetSocketAddress("$prefix.$i", portalPort), 150)
+                            open.add("$prefix.$i")
+                        }
+                    } catch (_: Exception) {}
+                }
+            }
+            var done = 0
+            probes.forEach {
+                it.get()
+                done++
+                onProgress(done * 100 / 254)
+            }
+            pool.shutdown()
+
+            // Étape 2 : identifier DroidWeb + récupérer l'appairage
+            val out = Collections.synchronizedList(mutableListOf<LanServer>())
+            val pool2 = Executors.newFixedThreadPool(12)
+            val checks = open.map { h ->
+                pool2.submit {
+                    val d = getJson(trustAllClient, "https://$h:$portalPort/api/discover") ?: return@submit
+                    if (d.optString("app") != "DroidWeb") return@submit
+                    val version = d.optString("version", "?")
+                    val streamPort = d.optInt("streamPort", 8000)
+                    var token = ""
+                    var fp = ""
+                    getJson(trustAllClient, "https://$h:$portalPort/api/pairinfo")?.let { pj ->
+                        token = pj.optString("token", "")
+                        fp = pj.optString("fp", "")
+                    }
+                    out.add(LanServer(h, version, token, fp, streamPort))
+                }
+            }
+            checks.forEach { it.get() }
+            pool2.shutdown()
+            out.sortedBy { it.host }
+        }
+}
