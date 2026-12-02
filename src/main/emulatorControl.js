@@ -107,16 +107,53 @@ function lanIP() {
   return null;
 }
 
-async function waitBoot(log, tries = 120) {
+// RAM libre (Go) — macOS via vm_stat, Linux via /proc/meminfo
+function memFreeGB() {
+  try {
+    if (process.platform === 'darwin') {
+      const out = execSync('vm_stat').toString();
+      const page = parseInt((out.match(/page size of (\d+) bytes/) || [0, 16384])[1], 10);
+      const free = parseInt((out.match(/Pages free:\s+(\d+)/) || [0, 0])[1], 10);
+      const spec = parseInt((out.match(/Pages speculative:\s+(\d+)/) || [0, 0])[1], 10);
+      const purge = parseInt((out.match(/Pages purgeable:\s+(\d+)/) || [0, 0])[1], 10);
+      return ((free + spec + purge) * page) / 1e9;
+    }
+    if (process.platform === 'linux') {
+      const out = fs.readFileSync('/proc/meminfo', 'utf8');
+      const avail = parseInt((out.match(/MemAvailable:\s+(\d+) kB/) || [0, 0])[1], 10);
+      return (avail * 1024) / 1e9;
+    }
+  } catch {}
+  return null;
+}
+
+// Tue les processus qemu orphelins d'anciennes sessions (ils mangent la RAM et bloquent le boot)
+function killOrphanQemu() {
+  try {
+    if (process.platform === 'win32') return;
+    execSync("pkill -f 'qemu-system.*droidweb' 2>/dev/null || true");
+  } catch {}
+}
+
+async function waitBoot(log, child, tries = 400) {
   for (let i = 0; i < tries; i++) {
     await new Promise((r) => setTimeout(r, 3000));
+    // Le process qemu est mort → arrêt immédiat avec la vraie cause
+    if (child && child.exitCode !== null) return false;
     try {
       const out = await adb(['shell', 'getprop', 'sys.boot_completed']);
       if (out.trim() === '1') return true;
     } catch {}
-    if (log) log('   … en attente du démarrage d\'Android');
+    if (log && i % 10 === 0) log(`   … en attente du démarrage d'Android (${Math.round(i * 3 / 60)} min écoulées)`);
   }
   return false;
+}
+
+function tailLog(file, n = 6) {
+  try {
+    const lines = fs.readFileSync(file, 'utf8').trim().split('\n');
+    return lines.slice(-n).join('\n');
+  } catch { return ''; }
 }
 
 async function startEmulator(log = () => {}) {
@@ -134,7 +171,19 @@ async function startEmulator(log = () => {}) {
   if (s.emulatorRunning) { log('ℹ L\'émulateur tourne déjà.'); return s; }
 
   await adb(['start-server']);
-  log(`🚀 Lancement d'Android (${avd}) — 1 à 3 min au premier démarrage ...`);
+  // Nettoyage des qemu zombies + contrôle RAM avant de lancer
+  killOrphanQemu();
+  const ramCfg = (() => {
+    try {
+      const c = fs.readFileSync(path.join(P.avdHome, avd + '.avd', 'config.ini'), 'utf8');
+      return parseInt((c.match(/hw\.ramSize=(\d+)/) || [0, 3072])[1], 10) / 1024;
+    } catch { return 3; }
+  })();
+  const freeGB = memFreeGB();
+  if (freeGB !== null && freeGB < ramCfg + 1.5) {
+    log(`⚠ Mémoire faible : ~${freeGB.toFixed(1)} Go libres pour ${ramCfg.toFixed(0)} Go demandés par Android. Le démarrage peut être très lent — fermez d'autres applications ou réduisez la RAM de l'appareil (onglet Installer).`);
+  }
+  log(`🚀 Lancement d'Android (${avd}) — 1 à 3 min au premier démarrage (jusqu'à ~20 min si la machine est chargée) ...`);
   const st2 = loadState();
   const audioOn = !(st2.settings && st2.settings.emulatorAudio === false);
   const args = ['-avd', avd, '-no-window', '-no-snapshot', ...(audioOn ? [] : ['-no-audio']), '-gpu', 'swiftshader_indirect'];
@@ -143,8 +192,11 @@ async function startEmulator(log = () => {}) {
   if (process.platform !== 'win32') child.unref();
   running.emulator = child;
 
-  const booted = await waitBoot(log);
-  if (!booted) throw new Error('Android n\'a pas démarré. Consultez ~/DroidWeb/logs/emulator.err.log (virtualisation BIOS ?).');
+  const booted = await waitBoot(log, child);
+  if (!booted) {
+    const tail = tailLog(path.join(P.logs, 'emulator.err.log')) || tailLog(path.join(P.logs, 'emulator.log'));
+    throw new Error(`Android n'a pas démarré (process qemu ${child.exitCode === null ? 'bloqué, machine probablement saturée en RAM — réduisez hw.ramSize ou fermez des apps' : 'mort, code ' + child.exitCode}). Dernières lignes du log :\n${tail}\nLog complet : ~/DroidWeb/logs/emulator.err.log`);
+  }
   log('✔ Android est démarré.');
 
   // Installe les APK déposés en attente
