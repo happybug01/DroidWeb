@@ -186,7 +186,10 @@ async function startEmulator(log = () => {}) {
   log(`🚀 Lancement d'Android (${avd}) — 1 à 3 min au premier démarrage (jusqu'à ~20 min si la machine est chargée) ...`);
   const st2 = loadState();
   const audioOn = !(st2.settings && st2.settings.emulatorAudio === false);
-  const args = ['-avd', avd, '-no-window', '-no-snapshot', ...(audioOn ? [] : ['-no-audio']), '-gpu', 'swiftshader_indirect'];
+  // Quick-boot : on NE met PAS -no-snapshot → l'émulateur reprend le snapshot du boot précédent
+  // (démarrage en quelques secondes au lieu de 1-3 min). -no-boot-anim + caméras off + réseau full speed.
+  const args = ['-avd', avd, '-no-window', '-no-boot-anim', '-camera-back', 'none', '-camera-front', 'none',
+    '-netspeed', 'full', '-netdelay', 'none', ...(audioOn ? [] : ['-no-audio']), '-gpu', 'swiftshader_indirect'];
   if (audioOn) log('🔊 Son de l\'Android activé sur cet ordinateur.');
   const child = spawn(emuBin(), args, { env: envWithTools(), detached: process.platform !== 'win32', stdio: ['ignore', fs.openSync(path.join(P.logs, 'emulator.log'), 'a'), fs.openSync(path.join(P.logs, 'emulator.err.log'), 'a')] });
   if (process.platform !== 'win32') child.unref();
@@ -268,7 +271,19 @@ async function startServer(log = () => {}) {
 }
 
 async function stopAll(log = () => {}) {
+  // Arrêt propre d'abord : « adb emu kill » laisse à qemu le temps de sauvegarder le snapshot (quick-boot)
   try { await adb(['emu', 'kill']); } catch {}
+  // Attendre que qemu s'arrête vraiment (jusqu'à 10 s) AVANT le pkill, sinon le snapshot n'est pas écrit
+  for (let i = 0; i < 10; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const gone = await new Promise((resolve) => {
+      const s = net.connect(5554, '127.0.0.1');
+      s.on('connect', () => { s.destroy(); resolve(false); });
+      s.on('error', () => resolve(true));
+      setTimeout(() => { s.destroy(); resolve(true); }, 1500);
+    });
+    if (gone) break;
+  }
   try {
     if (process.platform === 'win32') {
       execSync(`taskkill /F /IM emulator.exe /T 2>nul & taskkill /F /IM node.exe /FI "WINDOWTITLE eq *" 2>nul`, { shell: true });
