@@ -176,6 +176,21 @@
         <h3>▶ Android actifs en ce moment <span class="hint" style="display:inline">(rafraîchi automatiquement)</span></h3>
         <div id="portal-devices" class="apk-list"><div class="hint">Chargement…</div></div>
       </div>
+      <div class="card" id="tunnel-card">
+        <h3>🌍 Accès depuis Internet (tunnel Cloudflare, gratuit)</h3>
+        <p class="hint">Génère une URL publique (<code>https://….trycloudflare.com</code>) : vous pouvez alors contrôler l'Android depuis la 4G/5G, n'importe où. Connexion chiffrée TLS avec un vrai certificat (Cloudflare) + token d'appairage. Activez uniquement quand vous en avez besoin.</p>
+        <div class="row" style="gap:10px;align-items:center">
+          <button class="btn primary" id="btn-tunnel">🌍 Activer l'accès Internet</button>
+          <span class="hint" id="tunnel-state">inactif</span>
+        </div>
+        <div id="tunnel-info" class="hidden" style="margin-top:12px">
+          <p class="hint">URL publique :</p>
+          <p><code id="tunnel-url" style="font-size:15px"></code>
+            <button class="btn ghost" id="btn-tunnel-copy">📋 Copier</button></p>
+          <p class="hint">Scannez ce QR avec l'app mobile (<b>Scanner le QR code</b>) pour vous connecter depuis Internet :</p>
+          <img id="tunnel-qr" alt="QR accès Internet" style="width:220px;height:220px;background:#fff;padding:8px;border-radius:12px">
+        </div>
+      </div>
       <div class="card">
         <h3>📱 Application mobile DroidWeb Client</h3>
         <p class="hint">Le portail (<code>https://…:8001</code>) propose le téléchargement de l'<b>APK DroidWeb Client</b> à installer sur un téléphone Android : connexion en un appui, <b>scan du réseau local</b> (bouton « 🔍 Scanner mon réseau » — trouve cet ordinateur tout seul sur le même Wi-Fi, sans QR code) ou scan du QR code, tests de puissance de l'appareil. Sur cet ordinateur, l'APK est aussi installable dans l'émulateur depuis l'onglet « Mes APK ».</p>

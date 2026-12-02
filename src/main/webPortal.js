@@ -9,7 +9,7 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
-const { WebSocketServer } = require('ws');
+const { WebSocketServer, WebSocket } = require('ws');
 const { P, loadState, pairToken, certFingerprint } = require('./paths');
 const emu = require('./emulatorControl');
 const audioBridge = require('./audioBridge');
@@ -36,10 +36,23 @@ function checkToken(req, url) {
   return t === required;
 }
 
+// Vrai si l'IP est privée/loopback (LAN) — faux si publique (Internet, ex. via tunnel Cloudflare)
+function isPrivateIP(ip) {
+  if (!ip) return true;
+  ip = ip.replace('::ffff:', '');
+  if (ip === '127.0.0.1' || ip === '::1' || ip.startsWith('fe80:') || ip.startsWith('fc') || ip.startsWith('fd')) return true;
+  const m = ip.match(/^(\d+)\.(\d+)\./);
+  if (!m) return false;
+  const a = +m[1], b = +m[2];
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
 let server = null;
+let loopbackServer = null;
 let clientApkPath = null;
 let wssAudio = null;
 let wssMic = null;
+let wssStream = null;
 
 function setClientApkPath(p) { clientApkPath = p; }
 
@@ -404,9 +417,16 @@ async function handle(req, res) {
   }
 
   // Appairage : même contenu que le QR code affiché sur l'ordinateur (token + empreinte du certificat).
-  // Public sur le LAN : le scan réseau et le QR ont le même périmètre de confiance (même Wi-Fi).
+  // Public sur le LAN uniquement (scan réseau = même Wi-Fi). Via Internet (tunnel Cloudflare),
+  // le token ne se récupère PAS ici : il est transmis uniquement via le QR « Accès Internet ».
   if (url.pathname === '/api/pairinfo') {
+    const cfIP = (req.headers['cf-connecting-ip'] || '').toString();
     const ip = (req.socket.remoteAddress || '').replace('::ffff:', '');
+    if (cfIP && !isPrivateIP(cfIP)) {
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'pairinfo réservé au réseau local — via Internet, scannez le QR « Accès Internet » affiché sur l\'ordinateur.' }));
+      return;
+    }
     console.log(`[pairinfo] appairage demandé depuis ${ip}`);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ app: 'DroidWeb', version: APP_VERSION, token: pairToken(), fp: certFingerprint(), port: P.portalPort, streamPort: P.port }));
@@ -417,6 +437,14 @@ async function handle(req, res) {
   if (!checkToken(req, url)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('🔒 Token DroidWeb invalide. Scannez le QR code affiché dans l\'application DroidWeb sur l\'ordinateur.');
+    return;
+  }
+
+  // URL publique du tunnel Internet (Cloudflare), si actif — token requis
+  if (url.pathname === '/api/tunnel') {
+    const st = loadState();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ url: st.tunnelUrl || null, since: st.tunnelSince || null }));
     return;
   }
 
@@ -477,12 +505,32 @@ function start() {
       : http.createServer(onReq);
     wssAudio = new WebSocketServer({ noServer: true });
     wssMic = new WebSocketServer({ noServer: true });
+    wssStream = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });
     server.on('upgrade', (req, socket, head) => {
       const u = new URL(req.url, 'https://x');
       if (!checkToken(req, u)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return; }
       const p = u.pathname;
       if (p === '/audio') wssAudio.handleUpgrade(req, socket, head, (ws) => wssAudio.emit('connection', ws, req));
       else if (p === '/mic') wssMic.handleUpgrade(req, socket, head, (ws) => { audioBridge.attachMicSink(ws); wssMic.emit('connection', ws, req); });
+      else if (p === '/stream') {
+        // Proxy du flux ws-scrcpy (port 8000) via le portail : indispensable pour le tunnel Internet
+        // (un tunnel Cloudflare = une seule origine). Query string conservée (action, udid, token...).
+        wssStream.handleUpgrade(req, socket, head, (clientWs) => {
+          let up = null;
+          try {
+            up = new WebSocket(`ws://127.0.0.1:${P.port}${req.url}`, {
+              headers: { 'x-droidweb-token': u.searchParams.get('token') || req.headers['x-droidweb-token'] || '' },
+            });
+          } catch { try { clientWs.close(); } catch {} return; }
+          const pipe = (from, to) => {
+            from.on('message', (d, isBin) => { try { to.send(d, { binary: isBin }); } catch {} });
+            from.on('close', () => { try { to.close(); } catch {} });
+            from.on('error', () => { try { to.close(); } catch {} });
+          };
+          up.on('open', () => pipe(up, clientWs));
+          pipe(clientWs, up);
+        });
+      }
       else socket.destroy();
     });
     audioBridge.setBroadcast((chunk) => {
@@ -490,6 +538,14 @@ function start() {
     });
     server.on('error', reject);
     server.listen(P.portalPort, '0.0.0.0', () => resolve({ ...server.address(), tls: useTls }));
+
+    // Écoute HTTP loopback (127.0.0.1:8002) réservée au tunnel Internet (cloudflared en origine HTTP) :
+    // Cloudflare fait le TLS côté client avec un VRAI certificat → plus de cert auto-signé côté téléphone.
+    try {
+      loopbackServer = http.createServer(onReq);
+      loopbackServer.on('upgrade', (req, socket, head) => server.emit('upgrade', req, socket, head));
+      loopbackServer.listen(8002, '127.0.0.1');
+    } catch {}
   });
 }
 
@@ -497,6 +553,7 @@ function stop() {
   return new Promise((resolve) => {
     if (!server) return resolve();
     server.close(() => { server = null; resolve(); });
+    try { loopbackServer && loopbackServer.close(); loopbackServer = null; } catch {}
     setTimeout(() => { try { server && server.close(); } catch {} server = null; resolve(); }, 1500).unref();
   });
 }

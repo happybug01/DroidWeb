@@ -64,10 +64,11 @@ fun NativePlayerScreen(
     token: String,
     fp: String,
     qpreset: String = "auto",
+    viaPortal: Boolean = false,
     onExit: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val player = remember { NativePlayer(host, streamPort, portalPort, udid, token, fp, qpreset) }
+    val player = remember { NativePlayer(host, streamPort, portalPort, udid, token, fp, qpreset, viaPortal) }
     val ui by player.ui.collectAsState()
     var started by remember { mutableStateOf(false) }
     var micOn by remember { mutableStateOf(false) }

@@ -1,0 +1,94 @@
+'use strict';
+// Tunnel Internet gratuit via Cloudflare (quick tunnel trycloudflare.com, SANS compte).
+// L'app desktop expose le portail (127.0.0.1:8002, HTTP loopback) à Internet :
+// le téléphone se connecte depuis la 4G/5G avec un VRAI certificat TLS (Cloudflare),
+// donc plus de certificat auto-signé ni d'erreur de pinning en mode Internet.
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { spawn, execFileSync } = require('child_process');
+const { P, loadState, saveState } = require('./paths');
+
+const CF_VERSION = '2024.12.1';
+
+function cfAsset() {
+  const p = process.platform, a = process.arch;
+  if (p === 'darwin') return a === 'arm64' ? 'cloudflared-darwin-arm64.tgz' : 'cloudflared-darwin-amd64.tgz';
+  if (p === 'linux') return a === 'arm64' ? 'cloudflared-linux-arm64' : 'cloudflared-linux-amd64';
+  if (p === 'win32') return 'cloudflared-windows-amd64.exe';
+  return null;
+}
+
+function cfBin() { return path.join(P.root, 'tools-bin', 'cloudflared'); }
+
+async function ensureCloudflared(log = () => {}) {
+  const bin = cfBin();
+  if (fs.existsSync(bin)) return bin;
+  const asset = cfAsset();
+  if (!asset) throw new Error('cloudflared non supporté sur cette plateforme/architecture.');
+  const dir = path.dirname(bin);
+  fs.mkdirSync(dir, { recursive: true });
+  const url = `https://github.com/cloudflare/cloudflared/releases/download/${CF_VERSION}/${asset}`;
+  const dl = path.join(dir, asset);
+  log(`⬇ Téléchargement de cloudflared (${asset}) ...`);
+  execFileSync('curl', ['-fL', '--retry', '3', '-o', dl, url]);
+  if (asset.endsWith('.tgz')) {
+    execFileSync('tar', ['-xzf', dl, '-C', dir]);
+    try { fs.unlinkSync(dl); } catch {}
+  } else if (asset.endsWith('.exe')) {
+    fs.renameSync(dl, bin);
+  } else {
+    fs.renameSync(dl, bin);
+  }
+  if (process.platform !== 'win32') { try { execFileSync('chmod', ['+x', bin]); } catch {} }
+  if (!fs.existsSync(bin)) throw new Error('cloudflared introuvable après extraction.');
+  return bin;
+}
+
+let proc = null;
+
+async function start(log = () => {}) {
+  const st = loadState();
+  if (st.tunnelUrl && proc) return st.tunnelUrl;
+  const bin = await ensureCloudflared(log);
+  // Origine = portail en HTTP loopback (127.0.0.1:8002) ; Cloudflare fournit le TLS public.
+  proc = spawn(bin, ['tunnel', '--url', 'http://127.0.0.1:8002', '--no-autoupdate', '--protocol', 'http2'], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return new Promise((resolve, reject) => {
+    let buf = '';
+    const timer = setTimeout(() => { reject(new Error('Timeout tunnel Cloudflare (30 s) — réessayez.')); }, 30000);
+    const onData = (d) => {
+      buf += d.toString();
+      const m = buf.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
+      if (m) {
+        clearTimeout(timer);
+        const url = m[0];
+        saveState({ tunnelUrl: url, tunnelSince: new Date().toISOString() });
+        log(`🌍 Tunnel Internet actif : ${url}`);
+        resolve(url);
+      }
+    };
+    proc.stdout.on('data', onData);
+    proc.stderr.on('data', onData);
+    proc.on('exit', (code) => {
+      clearTimeout(timer);
+      proc = null;
+      saveState({ tunnelUrl: null });
+      if (code && code !== 0) log(`⚠ cloudflared s'est arrêté (code ${code}).`);
+    });
+  });
+}
+
+function stop() {
+  try { proc && proc.kill(); } catch {}
+  proc = null;
+  saveState({ tunnelUrl: null });
+}
+
+function status() {
+  const st = loadState();
+  return { url: (proc && st.tunnelUrl) ? st.tunnelUrl : null, active: !!(proc && st.tunnelUrl) };
+}
+
+module.exports = { start, stop, status };

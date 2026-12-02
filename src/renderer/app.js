@@ -177,6 +177,18 @@ async function refreshPortal() {
   try {
     const info = await window.droid.portalInfo();
     portalInfoCache = info;
+    // État du tunnel Internet (lecture seule ici ; le QR est mis en cache au clic sur Activer)
+    try {
+      const ts = await window.droid.tunnelStatus();
+      $('#tunnel-state').textContent = ts.active ? '🟢 actif' : 'inactif';
+      $('#btn-tunnel').textContent = ts.active ? '⏹ Désactiver l\'accès Internet' : '🌍 Activer l\'accès Internet';
+      if (ts.active && ts.url) {
+        $('#tunnel-info').classList.remove('hidden');
+        $('#tunnel-url').textContent = ts.url;
+      } else if (!ts.active) {
+        $('#tunnel-info').classList.add('hidden');
+      }
+    } catch {}
     $('#portal-url').textContent = info.url;
     $('#portal-local').textContent = info.localUrl;
     if (info.qrData) $('#portal-qr').src = info.qrData;
@@ -216,6 +228,33 @@ $('#btn-portal-copy').addEventListener('click', async () => {
 });
 $('#portal-url').addEventListener('click', (e) => { navigator.clipboard.writeText(e.target.textContent); });
 setInterval(() => { if ($('#page-portal').classList.contains('active')) refreshPortal(); }, 5000);
+
+// ---------- Tunnel Internet ----------
+$('#btn-tunnel').addEventListener('click', async () => {
+  const ts = await window.droid.tunnelStatus();
+  if (ts.active) {
+    await window.droid.tunnelStop();
+  } else {
+    $('#btn-tunnel').disabled = true;
+    $('#tunnel-state').textContent = '⏳ création du tunnel Cloudflare…';
+    try {
+      const r = await window.droid.tunnelStart();
+      if (r && r.url) {
+        $('#tunnel-info').classList.remove('hidden');
+        $('#tunnel-url').textContent = r.url;
+        if (r.pairQr) $('#tunnel-qr').src = r.pairQr;
+      }
+    } catch (e) {
+      $('#tunnel-state').textContent = '❌ ' + (e.message || 'échec du tunnel');
+    }
+    $('#btn-tunnel').disabled = false;
+  }
+  refreshPortal();
+});
+$('#btn-tunnel-copy').addEventListener('click', () => {
+  const u = $('#tunnel-url').textContent;
+  if (u) { navigator.clipboard.writeText(u).catch(() => {}); }
+});
 
 // ---------- APK ----------
 async function refreshApks() {

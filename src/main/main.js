@@ -321,6 +321,18 @@ ipcMain.handle('portal:open', async () => {
   shell.openExternal(`https://${ip || 'localhost'}:${P.portalPort}/?token=${require('./paths').pairToken()}`);
 });
 
+// ---------- Tunnel Internet (Cloudflare quick tunnel, gratuit, sans compte) ----------
+ipcMain.handle('tunnel:start', async () => {
+  const tunnel = require('./tunnel');
+  const url = await tunnel.start(log);
+  // QR « Accès Internet » pour l'app mobile : JSON {url, token, mode:"internet"} — PAS de fp (cert Cloudflare tournant)
+  const pairPayload = JSON.stringify({ url, token: require('./paths').pairToken(), mode: 'internet', v: 1 });
+  const pairQr = await QRCode.toDataURL(pairPayload, { margin: 1, width: 300 }).catch(() => null);
+  return { url, pairQr, pairPayload };
+});
+ipcMain.handle('tunnel:stop', () => { require('./tunnel').stop(); return require('./tunnel').status(); });
+ipcMain.handle('tunnel:status', () => require('./tunnel').status());
+
 // ---------- Pont audio (son de l'Android → téléphone/navigateur) ----------
 ipcMain.handle('audio:status', () => audioBridge.status());
 ipcMain.handle('audio:start', async () => {

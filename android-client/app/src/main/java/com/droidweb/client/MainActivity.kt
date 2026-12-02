@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
 sealed class Screen {
     object Connect : Screen()
     data class Player(val url: String) : Screen()
-    data class NativePlayer(val host: String, val portalPort: Int, val streamPort: Int, val udid: String, val token: String, val fp: String, val qpreset: String = "auto") : Screen()
+    data class NativePlayer(val host: String, val portalPort: Int, val streamPort: Int, val udid: String, val token: String, val fp: String, val qpreset: String = "auto", val viaPortal: Boolean = false) : Screen()
     object Bench : Screen()
     object QrScan : Screen()
 }
@@ -90,9 +90,12 @@ fun App() {
             val server = prefs.getString("server", "") ?: ""
             val token = prefs.getString("token", "") ?: ""
             if (server.isBlank() || token.isBlank()) { connMsg.value = "❌ Pas appairé : scannez d'abord le QR code affiché sur l'ordinateur."; return@launch }
+            val mode = prefs.getString("mode", "lan") ?: "lan"
             val host = server.substringBefore(":")
-            val portalPort = server.substringAfter(":", "8001").toIntOrNull() ?: 8001
+            val viaPortal = mode == "internet"
+            val portalPort = if (viaPortal) 443 else (server.substringAfter(":", "8001").toIntOrNull() ?: 8001)
             var fp = prefs.getString("fp", "") ?: ""
+            if (viaPortal) fp = "" // mode Internet : vrai certificat Cloudflare, pas de pinning
             val qpreset = prefs.getString("qpreset", "auto") ?: "auto"
             var d = NativePlayer.discover(host, portalPort, token, fp)
             // Auto-réparation : si le pinning échoue (empreinte obsolète, ex. vieux appairage
@@ -118,7 +121,7 @@ fun App() {
             }
             if (!d.ok) { connMsg.value = "❌ ${d.error}"; return@launch }
             connMsg.value = "✅ Appareil trouvé : ${d.serial} (${d.model}) — ouverture du lecteur natif…"
-            screen = Screen.NativePlayer(host, portalPort, d.streamPort, d.serial, token, fp, qpreset)
+            screen = Screen.NativePlayer(host, portalPort, d.streamPort, d.serial, token, fp, qpreset, viaPortal)
         }
     }
 
@@ -137,7 +140,7 @@ fun App() {
             is Screen.Player -> PlayerScreen(url = s.url, onExit = { screen = Screen.Connect })
             is Screen.NativePlayer -> NativePlayerScreen(
                 host = s.host, portalPort = s.portalPort, streamPort = s.streamPort,
-                udid = s.udid, token = s.token, fp = s.fp, qpreset = s.qpreset,
+                udid = s.udid, token = s.token, fp = s.fp, qpreset = s.qpreset, viaPortal = s.viaPortal,
                 onExit = { screen = Screen.Connect }
             )
             is Screen.Bench -> BenchScreen(onBack = { screen = Screen.Connect })
@@ -150,10 +153,13 @@ fun App() {
                             val obj = org.json.JSONObject(raw)
                             val url = obj.getString("url")
                             val u = java.net.URL(url)
+                            val internet = obj.optString("mode", "") == "internet"
+                            val srv = if (internet || u.port == 443 || u.port == -1) u.host else u.host + ":" + u.port
                             prefs.edit()
-                                .putString("server", u.host + ":" + u.port)
+                                .putString("server", srv)
                                 .putString("token", obj.optString("token", ""))
-                                .putString("fp", obj.optString("fp", ""))
+                                .putString("fp", if (internet) "" else obj.optString("fp", ""))
+                                .putString("mode", if (internet) "internet" else "lan")
                                 .apply()
                         } else {
                             val u = java.net.URL(raw)

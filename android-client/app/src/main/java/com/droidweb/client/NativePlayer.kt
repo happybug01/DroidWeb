@@ -115,6 +115,7 @@ class NativePlayer(
     private val token: String,
     private val fp: String?,
     private val qpreset: String = "auto",
+    private val viaPortal: Boolean = false, // true = mode Internet (tunnel) : le flux passe par wss://host/stream
 ) {
     enum class ConnState { CONNECTING, CONNECTED, RECONNECTING, ERROR }
     data class UiState(
@@ -131,8 +132,19 @@ class NativePlayer(
     data class Discovered(val ok: Boolean, val serial: String = "", val streamPort: Int = 8000, val model: String = "", val error: String = "")
 
     companion object {
-        /** Client OkHttp : certificat auto-signé accepté MAIS épinglé (SHA-256) → anti-MITM. */
+        /**
+         * Client OkHttp :
+         * - fp présent (mode LAN) : certificat auto-signé accepté MAIS épinglé (SHA-256 SPKI) → anti-MITM.
+         * - fp vide (mode Internet / tunnel Cloudflare) : vérification TLS STANDARD (vrai certificat public),
+         *   aucun pinning (le certificat Cloudflare tourne), la sécurité repose sur TLS + token.
+         */
         fun pinnedClient(host: String, fp: String?): OkHttpClient {
+            val b = OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .pingInterval(20, TimeUnit.SECONDS)
+            if (fp.isNullOrBlank()) {
+                return b.build() // TLS standard
+            }
             val tm = object : X509TrustManager {
                 override fun checkClientTrusted(c: Array<X509Certificate>, a: String) {}
                 override fun checkServerTrusted(c: Array<X509Certificate>, a: String) {}
@@ -141,14 +153,9 @@ class NativePlayer(
             val ssl = SSLContext.getInstance("TLS").apply {
                 init(null, arrayOf<TrustManager>(tm), SecureRandom())
             }.socketFactory
-            val b = OkHttpClient.Builder()
-                .sslSocketFactory(ssl, tm)
+            b.sslSocketFactory(ssl, tm)
                 .hostnameVerifier { _, _ -> true }
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .pingInterval(20, TimeUnit.SECONDS)
-            if (!fp.isNullOrBlank()) {
-                b.certificatePinner(CertificatePinner.Builder().add(host, fp).build())
-            }
+                .certificatePinner(CertificatePinner.Builder().add(host, fp).build())
             return b.build()
         }
 
@@ -156,7 +163,8 @@ class NativePlayer(
         suspend fun discover(host: String, portalPort: Int, token: String, fp: String?): Discovered {
             return kotlinx.coroutines.withContext(Dispatchers.IO) {
                 try {
-                    val url = "https://$host:$portalPort/api/devices?token=${URLEncoder.encode(token, "UTF-8")}"
+                    val portPart = if (portalPort == 443) "" else ":$portalPort"
+                    val url = "https://$host$portPart/api/devices?token=${URLEncoder.encode(token, "UTF-8")}"
                     val req = Request.Builder().url(url).header("x-droidweb-token", token).build()
                     pinnedClient(host, fp).newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@withContext Discovered(false, error = "HTTP ${resp.code} du portail $host:$portalPort (token ? certificat ?)")
@@ -230,8 +238,12 @@ class NativePlayer(
         while (running) {
             try {
                 ui.value = ui.value.copy(conn = if (videoWs == null) ConnState.CONNECTING else ConnState.RECONNECTING)
-                val url = "wss://$host:$streamPort/?action=proxy-adb&remote=tcp:8886" +
-                    "&udid=${URLEncoder.encode(udid, "UTF-8")}&token=${URLEncoder.encode(token, "UTF-8")}"
+                val url = if (viaPortal)
+                    "wss://$host/stream?action=proxy-adb&remote=tcp:8886" +
+                        "&udid=${URLEncoder.encode(udid, "UTF-8")}&token=${URLEncoder.encode(token, "UTF-8")}"
+                else
+                    "wss://$host:$streamPort/?action=proxy-adb&remote=tcp:8886" +
+                        "&udid=${URLEncoder.encode(udid, "UTF-8")}&token=${URLEncoder.encode(token, "UTF-8")}"
                 val req = Request.Builder().url(url).header("x-droidweb-token", token).build()
                 val done = CompletableDeferred<Unit>()
                 client.newWebSocket(req, object : WebSocketListener() {
@@ -462,7 +474,8 @@ class NativePlayer(
     private suspend fun audioLoop() {
         while (running) {
             try {
-                val url = "wss://$host:$portalPort/audio?token=${URLEncoder.encode(token, "UTF-8")}"
+                val pPart = if (portalPort == 443) "" else ":$portalPort"
+                val url = "wss://$host$pPart/audio?token=${URLEncoder.encode(token, "UTF-8")}"
                 val req = Request.Builder().url(url).header("x-droidweb-token", token).build()
                 val done = CompletableDeferred<Unit>()
                 client.newWebSocket(req, object : WebSocketListener() {
@@ -512,7 +525,8 @@ class NativePlayer(
     fun startMic() {
         if (micJob != null) return
         try {
-            val url = "wss://$host:$portalPort/mic?token=${URLEncoder.encode(token, "UTF-8")}"
+            val pPart = if (portalPort == 443) "" else ":$portalPort"
+            val url = "wss://$host$pPart/mic?token=${URLEncoder.encode(token, "UTF-8")}"
             val req = Request.Builder().url(url).header("x-droidweb-token", token).build()
             micWs = client.newWebSocket(req, object : WebSocketListener() {
                 override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) { micWs = null }
