@@ -1,7 +1,7 @@
 'use strict';
 // DroidWeb — processus principal Electron.
 // Mode CLI : DroidWeb --benchmark  (imprime le diagnostic JSON et quitte, sans fenêtre)
-const { app, BrowserWindow, ipcMain, shell, dialog, session } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const QRCode = require('qrcode');
@@ -192,40 +192,85 @@ ipcMain.handle('emu:openBrowser', async () => {
   shell.openExternal(`https://${ip || 'localhost'}:${P.port}/?token=${require('./paths').pairToken()}`);
 });
 
-// 👁 Aperçu LOCAL dans l'app (boucle 127.0.0.1, aucun réseau) : sert à vérifier que
-// l'émulateur produit bien de la vidéo AVANT de tester sur le téléphone.
+// 👁 Aperçu 100 % LOCAL (hors réseau) : PAS de port 8000, PAS de serveur web, PAS Internet.
+// - image : adb exec-out screencap -p (boucle USB/locale uniquement)
+// - contrôle : adb shell input tap/swipe/keyevent
+// - test encodeur : adb forward vers le serveur scrcpy de l'appareil + client WebSocket direct
+//   (module ws de ws-scrcpy) → compte les octets vidéo reçus, sans passer par ws-scrcpy.
 let previewWin = null;
+const { execFile } = require('child_process');
+const adbBin = () => path.join(P.sdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb');
+async function previewSerial() {
+  try {
+    const out = await emu.adb(['devices']);
+    const line = out.split('\n').slice(1).map((l) => l.trim()).filter(Boolean).find((l) => l.endsWith('device'));
+    return line ? line.split(/\s+/)[0] : null;
+  } catch { return null; }
+}
+let frameCount = 0;
 ipcMain.handle('preview:open', async () => {
-  const { pairToken } = require('./paths');
-  const token = pairToken();
-  const devices = await webPortal.listDevices().catch(() => []);
-  const serial = devices[0] && devices[0].serial;
+  const serial = await previewSerial();
   if (!serial) return { ok: false, error: 'Aucun appareil Android détecté — démarrez l\'émulateur d\'abord (▶️ Démarrer).' };
-  const params = new URLSearchParams({
-    action: 'stream',
-    udid: serial,
-    player: 'mse',
-    fitToScreen: '1',
-    ws: `wss://localhost:${P.port}/?action=goog-device-list&token=${encodeURIComponent(token)}`,
+  if (previewWin && !previewWin.isDestroyed()) { previewWin.focus(); return { ok: true, udid: serial }; }
+  previewWin = new BrowserWindow({
+    width: 440, height: 920,
+    title: 'DroidWeb — Aperçu local (adb, hors réseau)',
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
-  // ⚠ pas de "/" entre le token et "#!" : sinon searchParams.get("token") renvoie "TOKEN/" → 403
-  const url = `https://localhost:${P.port}/?token=${encodeURIComponent(token)}#!${params.toString()}`;
-  // session dédiée qui accepte le certificat auto-signé (localhost uniquement)
-  const ses = session.fromPartition('persist:droidweb-preview');
-  ses.setCertificateVerifyProc((req, cb) => cb(0));
-  if (previewWin && !previewWin.isDestroyed()) {
-    previewWin.loadURL(url);
-    previewWin.focus();
-  } else {
-    previewWin = new BrowserWindow({
-      width: 420, height: 880,
-      title: 'DroidWeb — Aperçu local (127.0.0.1)',
-      webPreferences: { session: ses },
+  previewWin.on('closed', () => { previewWin = null; });
+  previewWin.loadFile(path.join(__dirname, '..', 'renderer', 'preview.html'));
+  return { ok: true, udid: serial };
+});
+ipcMain.handle('preview:frame', async () => {
+  const serial = await previewSerial();
+  if (!serial) return { ok: false, error: 'pas d\'appareil' };
+  return await new Promise((resolve) => {
+    execFile(adbBin(), ['-s', serial, 'exec-out', 'screencap', '-p'], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: 8000 }, (err, stdout) => {
+      if (err || !stdout || !stdout.length) return resolve({ ok: false, error: String(err && err.message || 'screencap vide').slice(0, 120) });
+      let w = 0, h = 0;
+      try {
+        // PNG IHDR : largeur/hauteur en BE aux octets 16..24
+        w = stdout.readUInt32BE(16); h = stdout.readUInt32BE(20);
+      } catch {}
+      frameCount++;
+      resolve({ ok: true, data: stdout.toString('base64'), w, h, n: frameCount });
     });
-    previewWin.on('closed', () => { previewWin = null; });
-    previewWin.loadURL(url);
+  });
+});
+ipcMain.handle('preview:tap', async (ev, x, y) => { const s = await previewSerial(); if (s) await emu.adb(['-s', s, 'shell', 'input', 'tap', String(x), String(y)]).catch(() => {}); return { ok: true }; });
+ipcMain.handle('preview:swipe', async (ev, x1, y1, x2, y2, ms) => { const s = await previewSerial(); if (s) await emu.adb(['-s', s, 'shell', 'input', 'swipe', String(x1), String(y1), String(x2), String(y2), String(ms || 250)]).catch(() => {}); return { ok: true }; });
+ipcMain.handle('preview:key', async (ev, code) => { const s = await previewSerial(); if (s) await emu.adb(['-s', s, 'shell', 'input', 'keyevent', String(code)]).catch(() => {}); return { ok: true }; });
+// Test direct de l'encodeur : adb forward tcp:18886 -> tcp:8886 (serveur scrcpy sur l'appareil),
+// connexion WebSocket locale, envoi des réglages vidéo (msg 101), comptage des octets reçus.
+ipcMain.handle('preview:streamtest', async () => {
+  const serial = await previewSerial();
+  if (!serial) return { ok: false, error: 'pas d\'appareil Android' };
+  try {
+    const size = await emu.adb(['-s', serial, 'shell', 'wm', 'size']);
+    const m = size.match(/(\d+)x(\d+)/);
+    const W = m ? parseInt(m[1], 10) : 1080, H = m ? parseInt(m[2], 10) : 2400;
+    await emu.adb(['-s', serial, 'forward', 'tcp:18886', 'tcp:8886']).catch(() => {});
+    const WebSocket = require(path.join(P.ws, 'node_modules', 'ws'));
+    return await new Promise((resolve) => {
+      const ws = new WebSocket('ws://127.0.0.1:18886');
+      let bytes = 0, msgs = 0;
+      const t0 = Date.now();
+      const done = (ok, error) => { try { ws.close(); } catch {}; const secs = (Date.now() - t0) / 1000; resolve({ ok, bytes, msgs, seconds: +secs.toFixed(1), error }); };
+      ws.on('open', () => {
+        const b = Buffer.alloc(44); let o = 0;
+        b.writeUInt8(101, o); o += 1; b.writeInt32BE(8000000, o); o += 4; b.writeInt32BE(60, o); o += 4; b.writeInt8(10, o); o += 1;
+        b.writeInt16BE(W & 0xfffe, o); o += 2; b.writeInt16BE(H & 0xfffe, o); o += 2; o += 8; b.writeInt8(0, o); o += 1; b.writeInt8(-1, o); o += 1;
+        b.writeInt32BE(0, o); o += 4; b.writeInt32BE(0, o); o += 4; b.writeInt32BE(0, o);
+        ws.send(b);
+        setTimeout(() => done(bytes > 50000, bytes > 50000 ? null : '0 octet de vidéo reçu'), 5000);
+      });
+      ws.on('message', (d) => { msgs++; bytes += Buffer.from(d).length; });
+      ws.on('error', (e) => done(false, e.message));
+      ws.on('close', () => { /* si pas déjà résolu */ });
+    });
+  } catch (e) {
+    return { ok: false, error: String(e.message || e).slice(0, 160) };
   }
-  return { ok: true, url, udid: serial };
 });
 
 // ---------- Portail web (accès navigateur) ----------

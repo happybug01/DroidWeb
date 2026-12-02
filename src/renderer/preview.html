@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>DroidWeb — Aperçu local</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 12px; background: #14161f; color: #e8eaf2; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  .hint { font-size: 12px; opacity: .7; margin-bottom: 10px; }
+  #screen { width: 100%; border-radius: 12px; background: #000; display: block; touch-action: none; cursor: crosshair; }
+  .row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  button { background: #0e7a5f; color: #fff; border: 0; border-radius: 10px; padding: 10px 14px; font-size: 13px; cursor: pointer; }
+  button.ghost { background: #2a2e3d; }
+  #status { font-size: 12px; margin-top: 10px; white-space: pre-wrap; font-family: ui-monospace, monospace; }
+  #stream { font-size: 13px; margin-top: 8px; font-weight: 600; }
+</style>
+</head>
+<body>
+  <h1>👁 Aperçu local — 100 % hors réseau (adb)</h1>
+  <div class="hint">Aucun port, aucun serveur web, aucune connexion Internet : images via <code>adb screencap</code>, contrôle via <code>adb input</code>.<br>Clique = tap · glisser = swipe · teste aussi l'encodeur vidéo (flux scrcpy direct).</div>
+  <img id="screen" alt="écran Android">
+  <div class="row">
+    <button id="btn-stream">🧪 Tester l'encodeur vidéo (flux direct)</button>
+    <button class="ghost" id="btn-home">🏠 Home</button>
+    <button class="ghost" id="btn-back">⬅ Retour</button>
+    <button class="ghost" id="btn-refresh">🔄 Rafraîchir</button>
+  </div>
+  <div id="stream"></div>
+  <div id="status">chargement…</div>
+  <script>
+    const img = document.getElementById('screen');
+    const status = document.getElementById('status');
+    const streamEl = document.getElementById('stream');
+    let W = 0, H = 0;
+    async function refresh() {
+      try {
+        const r = await window.droid.previewFrame();
+        if (r && r.ok) {
+          img.src = 'data:image/png;base64,' + r.data;
+          W = r.w; H = r.h;
+          status.textContent = `frame ${r.n} · ${r.w}×${r.h} · ${new Date().toLocaleTimeString()}`;
+        } else status.textContent = 'adb: ' + (r && r.error ? r.error : 'rien');
+      } catch (e) { status.textContent = 'err: ' + e.message; }
+    }
+    setInterval(refresh, 400);
+    refresh();
+    // coordonnées image -> écran Android
+    function toDev(ev) {
+      const r = img.getBoundingClientRect();
+      const x = Math.round((ev.clientX - r.left) / r.width * W);
+      const y = Math.round((ev.clientY - r.top) / r.height * H);
+      return { x: Math.max(0, Math.min(W - 1, x)), y: Math.max(0, Math.min(H - 1, y)) };
+    }
+    let down = null;
+    img.addEventListener('pointerdown', (ev) => { down = toDev(ev); img.setPointerCapture(ev.pointerId); });
+    img.addEventListener('pointerup', async (ev) => {
+      if (!down) return;
+      const up = toDev(ev);
+      const dist = Math.hypot(up.x - down.x, up.y - down.y);
+      if (dist < 12) await window.droid.previewTap(down.x, down.y);
+      else await window.droid.previewSwipe(down.x, down.y, up.x, up.y, 250);
+      down = null;
+    });
+    document.getElementById('btn-home').onclick = () => window.droid.previewKey(3);
+    document.getElementById('btn-back').onclick = () => window.droid.previewKey(4);
+    document.getElementById('btn-refresh').onclick = refresh;
+    document.getElementById('btn-stream').onclick = async () => {
+      streamEl.textContent = '🧪 Test de l\'encodeur en cours (5 s)…';
+      const r = await window.droid.previewStreamTest();
+      streamEl.textContent = r.ok
+        ? `✅ ENCODEUR OK : ${(r.bytes / 1024).toFixed(0)} Ko reçus en ${r.seconds}s (${r.msgs} messages) — l'émulateur produit bien de la vidéo H.264`
+        : `❌ PAS DE VIDÉO : ${r.error || '0 octet reçu'} — l'encodeur de l'émulateur est en cause`;
+      streamEl.style.color = r.ok ? '#4ade80' : '#f87171';
+    };
+  </script>
+</body>
+</html>

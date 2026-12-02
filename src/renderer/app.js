@@ -154,7 +154,7 @@ $('#btn-preview').addEventListener('click', async () => {
   try {
     const r = await window.droid.previewOpen();
     const el = $('#emu-state');
-    if (r && r.ok) el.textContent = `👁 Aperçu local ouvert (127.0.0.1, appareil ${r.udid}) — si la vidéo apparaît ici, l'émulateur marche et le souci vient du réseau/téléphone ; si c'est blanc/noir ici aussi, le problème vient de l'émulateur.`;
+    if (r && r.ok) el.textContent = `👁 Aperçu local ouvert (adb, hors réseau, appareil ${r.udid}) — si l'image bouge ici, l'émulateur marche ; utilisez le bouton 🧪 de la fenêtre pour tester l'encodeur vidéo. Le souci réseau/téléphone se réglera ensuite.`;
     else el.textContent = `👁 Aperçu impossible : ${r && r.error ? r.error : 'erreur inconnue'}`;
   } finally { b.disabled = false; }
 });
