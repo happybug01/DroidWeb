@@ -4,6 +4,9 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const fmtGB = (n) => (n === null || n === undefined ? '?' : n.toFixed(1).replace('.', ',') + ' Go');
 const fmtSize = (b) => (b > 1e6 ? (b / 1e6).toFixed(1) + ' Mo' : (b / 1e3).toFixed(0) + ' Ko');
+// Table API → nom commercial (le calcul api-19 est faux à partir d'API 32 : 32 = 12L, pas 13)
+const ANDROID_NAMES = { 30: 'Android 11', 31: 'Android 12', 32: 'Android 12L', 33: 'Android 13', 34: 'Android 14', 35: 'Android 15', 36: 'Android 16' };
+const androidName = (api) => (api && ANDROID_NAMES[api]) || (api ? `Android (API ${api})` : 'Android ?');
 
 // ---------- Navigation ----------
 function showPage(name) {
@@ -119,15 +122,14 @@ async function refreshEmu() {
     : '🔴 Android arrêté';
   const glabel = (t) => t === 'google_apis' ? 'avec Google' : t === 'google_apis_playstore' ? 'avec Google + Play Store' : t === 'default' ? 'sans Google (AOSP)' : (t || 'image inconnue');
   const cur = s.avds && s.avds.find((a) => a.name === s.avd);
-  $('#emu-avd').textContent = s.avd ? `Appareil lancé : ${s.avd}${cur ? ` — Android ${cur.api ? cur.api - 19 : '?'} (API ${cur.api}) — ${glabel(cur.imageType)}` : ''}` : 'Aucun appareil installé pour le moment.';
+  $('#emu-avd').textContent = s.avd ? `Appareil lancé : ${s.avd}${cur ? ` — ${androidName(cur.api)} (API ${cur.api}) — ${glabel(cur.imageType)}` : ''}` : 'Aucun appareil installé pour le moment.';
   const sel = $('#sel-avd');
   if (s.avds && s.avds.length) {
     sel.innerHTML = '';
     for (const a of s.avds) {
       const o = document.createElement('option');
       o.value = a.name;
-      const androidName = a.api ? `Android ${a.api - 19}` : 'Android ?';
-      o.textContent = `${a.name} — ${androidName} (API ${a.api}) — ${glabel(a.imageType)}${a.api && a.api < 30 ? ' ⚠ non supporté (encodeur cassé, écran blanc) — Android 11+ requis' : ''}`;
+      o.textContent = `${a.name} — ${androidName(a.api)} (API ${a.api}) — ${glabel(a.imageType)}${a.api && a.api < 30 ? ' ⚠ non supporté (encodeur cassé, écran blanc) — Android 11+ requis' : ''}`;
       if (a.api && a.api < 30) o.disabled = true;
       if (a.name === s.avd) o.selected = true;
       sel.appendChild(o);
