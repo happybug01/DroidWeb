@@ -117,14 +117,17 @@ async function refreshEmu() {
   $('#emu-state').textContent = s.emulatorRunning
     ? (s.serverRunning ? '🟢 Android + interface web en marche (port ' + s.port + ')' : '🟡 Android démarre, interface web en cours…')
     : '🔴 Android arrêté';
-  $('#emu-avd').textContent = s.avd ? `Appareil lancé : ${s.avd}` : 'Aucun appareil installé pour le moment.';
+  const glabel = (t) => t === 'google_apis' ? 'avec Google' : t === 'google_apis_playstore' ? 'avec Google + Play Store' : t === 'default' ? 'sans Google (AOSP)' : (t || 'image inconnue');
+  const cur = s.avds && s.avds.find((a) => a.name === s.avd);
+  $('#emu-avd').textContent = s.avd ? `Appareil lancé : ${s.avd}${cur ? ` — Android ${cur.api ? cur.api - 19 : '?'} (API ${cur.api}) — ${glabel(cur.imageType)}` : ''}` : 'Aucun appareil installé pour le moment.';
   const sel = $('#sel-avd');
   if (s.avds && s.avds.length) {
     sel.innerHTML = '';
     for (const a of s.avds) {
       const o = document.createElement('option');
       o.value = a.name;
-      o.textContent = `${a.name} — Android API ${a.api}${a.imageType ? ' · ' + a.imageType : ''}${a.api && a.api < 30 ? ' ⚠ non supporté (encodeur cassé, écran blanc) — Android 11+ requis' : ''}`;
+      const androidName = a.api ? `Android ${a.api - 19}` : 'Android ?';
+      o.textContent = `${a.name} — ${androidName} (API ${a.api}) — ${glabel(a.imageType)}${a.api && a.api < 30 ? ' ⚠ non supporté (encodeur cassé, écran blanc) — Android 11+ requis' : ''}`;
       if (a.api && a.api < 30) o.disabled = true;
       if (a.name === s.avd) o.selected = true;
       sel.appendChild(o);
