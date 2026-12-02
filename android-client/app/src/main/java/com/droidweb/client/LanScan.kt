@@ -85,6 +85,31 @@ object LanScan {
         )
     }
 
+    /**
+     * Empreinte SPKI réelle du certificat présenté par host:port (handshake TLS trust-all).
+     * Format OkHttp : sha256/<base64(SHA-256(publicKey.encoded))>.
+     */
+    fun spkiOf(host: String, port: Int): String? {
+        return try {
+            val tm = object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            }
+            val sc = SSLContext.getInstance("TLS")
+            sc.init(null, arrayOf(tm), SecureRandom())
+            (sc.socketFactory.createSocket(host, port) as javax.net.ssl.SSLSocket).use { s ->
+                s.soTimeout = 3000
+                s.startHandshake()
+                val cert = s.session.peerCertificates.firstOrNull() as? X509Certificate ?: return null
+                val md = java.security.MessageDigest.getInstance("SHA-256")
+                "sha256/" + android.util.Base64.encodeToString(md.digest(cert.publicKey.encoded), android.util.Base64.NO_WRAP)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun getJson(client: OkHttpClient, url: String): JSONObject? {
         try {
             client.newCall(Request.Builder().url(url).build()).execute().use { r ->

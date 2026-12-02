@@ -271,16 +271,21 @@ fun ConnectScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
-                                            // Appairage complet (token + empreinte) → lecteur natif direct
+                                            // Appairage complet (token + empreinte SPKI réelle) → lecteur natif direct
                                             val srv = "${s.host}:${s.streamPort}"
                                             server = srv
                                             token = s.token
-                                            prefs.edit()
-                                                .putString("server", srv)
-                                                .putString("token", s.token)
-                                                .putString("fp", s.fp)
-                                                .apply()
-                                            if (s.token.isNotBlank()) onConnectNative()
+                                            scope.launch {
+                                                val spki = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                    LanScan.spkiOf(s.host, PORTAL_PORT)
+                                                }
+                                                prefs.edit()
+                                                    .putString("server", srv)
+                                                    .putString("token", s.token)
+                                                    .putString("fp", spki ?: s.fp)
+                                                    .apply()
+                                                if (s.token.isNotBlank()) onConnectNative()
+                                            }
                                         }
                                         .padding(vertical = 8.dp)
                                 ) {

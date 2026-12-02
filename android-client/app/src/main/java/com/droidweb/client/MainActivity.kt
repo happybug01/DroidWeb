@@ -95,19 +95,23 @@ fun App() {
             var fp = prefs.getString("fp", "") ?: ""
             val qpreset = prefs.getString("qpreset", "auto") ?: "auto"
             var d = NativePlayer.discover(host, portalPort, token, fp)
-            // Auto-réparation : si le pinning échoue (empreinte changée, ex. mise à jour du PC),
-            // on re-récupère l'appairage frais via /api/pairinfo puis on réessaie une fois.
+            // Auto-réparation : si le pinning échoue (empreinte obsolète, ex. vieux appairage
+            // ou PC pas encore à jour), on prouve d'abord qu'on parle bien au serveur DroidWeb
+            // via /api/pairinfo, puis on épingle l'empreinte SPKI RÉELLE du certificat présenté.
             if (!d.ok && d.error.contains("pinning", ignoreCase = true)) {
                 connMsg.value = "🔄 Empreinte du certificat obsolète — re-appairage automatique…"
                 try {
                     val fresh = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         LanScan.pairInfo(host, portalPort)
                     }
-                    if (fresh != null && fresh.fp.isNotBlank()) {
-                        fp = fresh.fp
+                    val realSpki = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        LanScan.spkiOf(host, portalPort)
+                    }
+                    if (fresh != null && realSpki != null) {
+                        fp = realSpki
                         prefs.edit().putString("fp", fp).apply()
                         if (fresh.token.isNotBlank()) prefs.edit().putString("token", fresh.token).apply()
-                        connMsg.value = "✅ Nouvelle empreinte enregistrée — nouvel essai…"
+                        connMsg.value = "✅ Certificat ré-épinglé automatiquement — nouvel essai…"
                         d = NativePlayer.discover(host, portalPort, prefs.getString("token", token) ?: token, fp)
                     }
                 } catch (_: Exception) {}
