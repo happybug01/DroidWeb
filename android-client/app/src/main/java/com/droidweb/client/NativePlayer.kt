@@ -192,6 +192,7 @@ class NativePlayer(
     private val client = pinnedClient(host, fp)
 
     private var videoWs: WebSocket? = null
+    private var essai = 0
     private var audioWs: WebSocket? = null
     private var micWs: WebSocket? = null
     private var micJob: Job? = null
@@ -239,7 +240,10 @@ class NativePlayer(
     private suspend fun videoLoop() {
         while (running) {
             try {
-                ui.value = ui.value.copy(conn = if (videoWs == null) ConnState.CONNECTING else ConnState.RECONNECTING)
+                essai++
+                ui.value = ui.value.copy(conn = if (videoWs == null) ConnState.CONNECTING else ConnState.RECONNECTING,
+                    step = (if (viaPortal) "🌍 Connexion Internet (tunnel)…" else "📶 Connexion au flux vidéo…") + (if (essai > 1) " (essai $essai)" else ""),
+                    progress = if (essai > 1) 20 else 10)
                 val url = if (viaPortal)
                     "wss://$host/stream?action=proxy-adb&remote=tcp:8886" +
                         "&udid=${URLEncoder.encode(udid, "UTF-8")}&token=${URLEncoder.encode(token, "UTF-8")}"
@@ -252,10 +256,10 @@ class NativePlayer(
                 val done = CompletableDeferred<Unit>()
                 // Timeout : si le WS n'ouvre pas en 25 s, on affiche l'erreur au lieu de tourner en boucle
                 val timeoutJob = scope.launch {
-                    delay(25000)
+                    delay(45000)
                     if (running && videoWs == null) {
                         ui.value = ui.value.copy(conn = ConnState.ERROR,
-                            error = "Timeout : le flux vidéo n'a pas répondu en 25 s" +
+                            error = "Timeout : le flux vidéo n'a pas répondu en 45 s" +
                                 (if (viaPortal) " — vérifiez que le tunnel Internet est actif (onglet Émulateur → 🌍 Internet) et que l'émulateur tourne." else " — même Wi-Fi ? pare-feu ?"))
                         done.complete(Unit)
                     }
