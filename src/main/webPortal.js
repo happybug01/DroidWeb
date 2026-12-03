@@ -515,12 +515,18 @@ function start() {
       else if (p === '/stream') {
         // Proxy du flux ws-scrcpy (port 8000) via le portail : indispensable pour le tunnel Internet
         // (un tunnel Cloudflare = une seule origine). Query string conservée (action, udid, token...).
+        // ws-scrcpy écoute en WSS (cert auto-signé local) quand les certs existent → on se connecte
+        // en wss avec rejectUnauthorized:false (loopback, cert connu), sinon en ws.
         wssStream.handleUpgrade(req, socket, head, (clientWs) => {
+          const useTls = fs.existsSync(path.join(P.certs, 'cert.pem'));
+          const proto = useTls ? 'wss' : 'ws';
           let up = null;
           try {
-            up = new WebSocket(`ws://127.0.0.1:${P.port}${req.url}`, {
+            const opts = {
               headers: { 'x-droidweb-token': u.searchParams.get('token') || req.headers['x-droidweb-token'] || '' },
-            });
+            };
+            if (useTls) opts.agent = new https.Agent({ rejectUnauthorized: false });
+            up = new WebSocket(`${proto}://127.0.0.1:${P.port}${req.url}`, opts);
           } catch { try { clientWs.close(); } catch {} return; }
           const pipe = (from, to) => {
             from.on('message', (d, isBin) => { try { to.send(d, { binary: isBin }); } catch {} });
@@ -529,6 +535,7 @@ function start() {
           };
           up.on('open', () => pipe(up, clientWs));
           pipe(clientWs, up);
+          up.on('unexpected-response', () => { try { clientWs.close(); } catch {} });
         });
       }
       else socket.destroy();

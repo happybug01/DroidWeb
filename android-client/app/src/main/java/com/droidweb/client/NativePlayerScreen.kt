@@ -187,7 +187,13 @@ fun NativePlayerScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.size(12.dp))
-                    Text("Connexion à l'Android de l'ordinateur…", fontSize = 14.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
+                    Text(ui.step.ifBlank { "Connexion à l'Android de l'ordinateur…" }, fontSize = 14.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
+                    Spacer(Modifier.size(8.dp))
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { (ui.progress.coerceIn(0, 100)) / 100f },
+                        modifier = Modifier.fillMaxWidth(0.7f)
+                    )
+                    Text("${ui.progress} %", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
                     if (ui.noVideo) {
                         Spacer(Modifier.size(8.dp))
                         Text(
@@ -209,9 +215,10 @@ fun NativePlayerScreen(
                         CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.size(10.dp))
                         Text(
-                            if (ui.conn == NativePlayer.ConnState.ERROR) "🔴 ${ui.error ?: "Connexion perdue"} — reconnexion…" else "Connexion…",
+                            if (ui.conn == NativePlayer.ConnState.ERROR) "🔴 ${ui.error ?: "Connexion perdue"}" else "${ui.step} — ${ui.progress} %",
                             fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onBackground
+                            color = MaterialTheme.colorScheme.onBackground,
+                            softWrap = true
                         )
                     }
                 }

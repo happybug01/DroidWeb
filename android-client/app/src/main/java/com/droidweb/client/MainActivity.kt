@@ -85,7 +85,7 @@ fun App() {
     val connMsg = mutableStateOf("")
     fun connectNative() {
         scope.launch {
-            connMsg.value = "🔍 Recherche de l'Android sur l'ordinateur…"
+            connMsg.value = "🔍 (30 %) Connexion au portail de l'ordinateur…"
             val prefs = ctx.getSharedPreferences("droidweb", android.content.Context.MODE_PRIVATE)
             val server = prefs.getString("server", "") ?: ""
             val token = prefs.getString("token", "") ?: ""
@@ -120,7 +120,7 @@ fun App() {
                 } catch (_: Exception) {}
             }
             if (!d.ok) { connMsg.value = "❌ ${d.error}"; return@launch }
-            connMsg.value = "✅ Appareil trouvé : ${d.serial} (${d.model}) — ouverture du lecteur natif…"
+            connMsg.value = "✅ (50 %) Appareil trouvé : ${d.serial} (${d.model}) — ouverture du lecteur natif…"
             screen = Screen.NativePlayer(host, portalPort, d.streamPort, d.serial, token, fp, qpreset, viaPortal)
         }
     }

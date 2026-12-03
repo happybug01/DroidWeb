@@ -125,6 +125,8 @@ class NativePlayer(
         val videoH: Int = 0,
         val error: String? = null,
         val audio: Boolean = false,
+        val step: String = "Connexion au serveur…",
+        val progress: Int = 5,
         val noVideo: Boolean = false,
     )
     val ui = MutableStateFlow(UiState())
@@ -245,12 +247,26 @@ class NativePlayer(
                     "wss://$host:$streamPort/?action=proxy-adb&remote=tcp:8886" +
                         "&udid=${URLEncoder.encode(udid, "UTF-8")}&token=${URLEncoder.encode(token, "UTF-8")}"
                 val req = Request.Builder().url(url).header("x-droidweb-token", token).build()
+                ui.value = ui.value.copy(conn = if (videoWs == null) ConnState.CONNECTING else ConnState.RECONNECTING,
+                    step = if (viaPortal) "Ouverture du flux vidéo via Internet (tunnel)…" else "Ouverture du flux vidéo…", progress = 60)
                 val done = CompletableDeferred<Unit>()
+                // Timeout : si le WS n'ouvre pas en 25 s, on affiche l'erreur au lieu de tourner en boucle
+                val timeoutJob = scope.launch {
+                    delay(25000)
+                    if (running && videoWs == null) {
+                        ui.value = ui.value.copy(conn = ConnState.ERROR,
+                            error = "Timeout : le flux vidéo n'a pas répondu en 25 s" +
+                                (if (viaPortal) " — vérifiez que le tunnel Internet est actif (onglet Émulateur → 🌍 Internet) et que l'émulateur tourne." else " — même Wi-Fi ? pare-feu ?"))
+                        done.complete(Unit)
+                    }
+                }
                 client.newWebSocket(req, object : WebSocketListener() {
                     override fun onOpen(ws: WebSocket, response: Response) {
+                        timeoutJob.cancel()
                         videoWs = ws
                         firstFrame = false
-                        ui.value = ui.value.copy(conn = ConnState.CONNECTED, error = null, noVideo = false)
+                        ui.value = ui.value.copy(conn = ConnState.CONNECTED, error = null, noVideo = false,
+                            step = "Flux ouvert — attente de la première image…", progress = 85)
                         scope.launch {
                             delay(10000)
                             if (running && !firstFrame) ui.value = ui.value.copy(noVideo = true)
@@ -261,8 +277,12 @@ class NativePlayer(
                     }
                     override fun onClosed(ws: WebSocket, code: Int, reason: String) { videoWs = null; done.complete(Unit) }
                     override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+                        timeoutJob.cancel()
                         videoWs = null
-                        ui.value = ui.value.copy(conn = ConnState.ERROR, error = t.message ?: "connexion perdue")
+                        val code = response?.code
+                        ui.value = ui.value.copy(conn = ConnState.ERROR, step = "❌ Échec de connexion",
+                            error = (t.message ?: "connexion perdue") + (if (code != null) " (HTTP $code)" else "") +
+                                (if (viaPortal) " — tunnel Internet actif ? (onglet Émulateur → 🌍)" else ""))
                         done.complete(Unit)
                     }
                 })
@@ -459,7 +479,7 @@ class NativePlayer(
                     out >= 0 -> {
                         if (!firstFrame) {
                             firstFrame = true
-                            ui.value = ui.value.copy(noVideo = false)
+                            ui.value = ui.value.copy(noVideo = false, step = "✅ Android connecté — image reçue", progress = 100)
                             onFirstFrame?.invoke()
                         }
                         dec.releaseOutputBuffer(out, true)
