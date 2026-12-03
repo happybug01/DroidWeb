@@ -587,6 +587,7 @@ function start() {
     try {
       loopbackServer = http.createServer(onReq);
       loopbackServer.on('upgrade', (req, socket, head) => server.emit('upgrade', req, socket, head));
+      loopbackServer.on('error', () => { try { loopbackServer && loopbackServer.close(); } catch {} loopbackServer = null; });
       loopbackServer.listen(8002, '127.0.0.1');
     } catch {}
   });
