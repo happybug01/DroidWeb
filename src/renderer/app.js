@@ -197,6 +197,16 @@ async function refreshPortal() {
     $('#portal-pair-payload').textContent = info.pairPayload || '';
     $('#portal-token').textContent = info.token || '';
     $('#portal-fp').textContent = info.fp || '';
+    // Journal des connexions (tentatives / actifs / déconnexions)
+    try {
+      const cl = await window.droid.portalClients();
+      $('#clients-active').innerHTML = cl.active.length
+        ? '🟢 Connectés maintenant :<br>' + cl.active.map(a => `&nbsp;&nbsp;• ${a.ip} — ${a.via} — depuis ${new Date(a.since).toLocaleTimeString()}`).join('<br>')
+        : 'Aucun client connecté actuellement.';
+      $('#clients-log').textContent = cl.log.slice().reverse().map(e =>
+        `${new Date(e.t).toLocaleTimeString()}  ${e.event}  (${e.ip}${e.detail ? ' — ' + e.detail : ''})`
+      ).join('\n') || '—';
+    } catch {}
     const devs = await window.droid.portalDevices();
     const el = $('#portal-devices');
     el.innerHTML = '';

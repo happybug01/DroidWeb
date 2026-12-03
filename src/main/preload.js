@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('droid', {
   previewStreamTest: () => ipcRenderer.invoke('preview:streamtest'),
   portalInfo: () => ipcRenderer.invoke('portal:info'),
   portalDevices: () => ipcRenderer.invoke('portal:devices'),
+  portalClients: () => ipcRenderer.invoke('portal:clients'),
   tunnelStart: () => ipcRenderer.invoke('tunnel:start'),
   tunnelStop: () => ipcRenderer.invoke('tunnel:stop'),
   tunnelStatus: () => ipcRenderer.invoke('tunnel:status'),

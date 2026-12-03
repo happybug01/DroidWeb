@@ -49,6 +49,23 @@ function isPrivateIP(ip) {
 
 let server = null;
 let loopbackServer = null;
+
+// ---------- Journal des connexions (affiché dans la console PC) ----------
+const connLog = []; // {t, event, ip, detail}
+const activeStreams = new Map(); // ws -> {ip, since, via}
+function clientIP(req) {
+  return (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '?')
+    .toString().replace('::ffff:', '').split(',')[0].trim();
+}
+function logConn(event, req, detail = '') {
+  const ip = clientIP(req);
+  connLog.push({ t: new Date().toISOString(), event, ip, detail });
+  if (connLog.length > 200) connLog.shift();
+  console.log(`[conn] ${event} depuis ${ip} ${detail}`);
+}
+function clientsStatus() {
+  return { active: [...activeStreams.values()], log: connLog.slice(-120) };
+}
 let clientApkPath = null;
 let wssAudio = null;
 let wssMic = null;
@@ -428,6 +445,7 @@ async function handle(req, res) {
       return;
     }
     console.log(`[pairinfo] appairage demandé depuis ${ip}`);
+    logConn('🔑 appairage (token+empreinte remis)', req);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ app: 'DroidWeb', version: APP_VERSION, token: pairToken(), fp: certFingerprint(), port: P.portalPort, streamPort: P.port }));
     return;
@@ -435,8 +453,16 @@ async function handle(req, res) {
 
   // Sécurité : token d'appairage requis (affiché en QR dans l'app PC)
   if (!checkToken(req, url)) {
+    logConn('❌ tentative refusée (token invalide)', req, url.pathname);
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('🔒 Token DroidWeb invalide. Scannez le QR code affiché dans l\'application DroidWeb sur l\'ordinateur.');
+    return;
+  }
+
+  // Journal des connexions pour la console PC (token requis)
+  if (url.pathname === '/api/clients') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(clientsStatus()));
     return;
   }
 
@@ -449,6 +475,7 @@ async function handle(req, res) {
   }
 
   if (url.pathname === '/api/devices') {
+    logConn('🔍 consultation des appareils (tentative de connexion)', req);
     try {
       const devices = await listDevices();
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -518,6 +545,13 @@ function start() {
         // ws-scrcpy écoute en WSS (cert auto-signé local) quand les certs existent → on se connecte
         // en wss avec rejectUnauthorized:false (loopback, cert connu), sinon en ws.
         wssStream.handleUpgrade(req, socket, head, (clientWs) => {
+          const via = isPrivateIP(clientIP(req)) ? 'LAN/Wi-Fi' : 'Internet (tunnel)';
+          activeStreams.set(clientWs, { ip: clientIP(req), since: new Date().toISOString(), via });
+          logConn('🟢 FLUX VIDÉO CONNECTÉ', req, `via ${via}`);
+          clientWs.on('close', () => {
+            activeStreams.delete(clientWs);
+            logConn('⚫ flux vidéo fermé (déconnexion)', req, `via ${via}`);
+          });
           const useTls = fs.existsSync(path.join(P.certs, 'cert.pem'));
           const proto = useTls ? 'wss' : 'ws';
           // Le path /stream est propre au proxy : ws-scrcpy n'attend que "/" + la query string
@@ -567,4 +601,4 @@ function stop() {
   });
 }
 
-module.exports = { start, stop, listDevices, setClientApkPath, qualityQuery, PRESETS };
+module.exports = { start, stop, listDevices, setClientApkPath, qualityQuery, PRESETS, clientsStatus };

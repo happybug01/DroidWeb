@@ -316,6 +316,7 @@ ipcMain.handle('portal:info', async () => {
   return { url, localUrl: `https://localhost:${P.portalPort}/?token=${token}`, port: P.portalPort, ip, qrData, token, fp, pairQr, pairPayload };
 });
 ipcMain.handle('portal:devices', () => webPortal.listDevices());
+ipcMain.handle('portal:clients', () => webPortal.clientsStatus());
 ipcMain.handle('portal:open', async () => {
   const ip = emu.lanIP();
   shell.openExternal(`https://${ip || 'localhost'}:${P.portalPort}/?token=${require('./paths').pairToken()}`);
