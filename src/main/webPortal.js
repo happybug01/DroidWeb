@@ -63,6 +63,11 @@ function logConn(event, req, detail = '', status = 'info', reason = '') {
   if (connLog.length > 200) connLog.shift();
   console.log(`[conn] [${status}] ${event} depuis ${ip} ${detail}${reason ? ' — ' + reason : ''}`);
 }
+function logRaw(event, remoteAddr, detail = '', status = 'info', reason = '') {
+  connLog.push({ t: new Date().toISOString(), event, ip: remoteAddr || '?', detail, status, reason });
+  if (connLog.length > 200) connLog.shift();
+  console.log(`[conn] [${status}] ${event} depuis ${remoteAddr} ${detail}${reason ? ' — ' + reason : ''}`);
+}
 function clientsStatus() {
   return { active: [...activeStreams.values()], log: connLog.slice(-120) };
 }
@@ -585,6 +590,7 @@ function start() {
       for (const c of wssAudio.clients) if (c.readyState === 1) c.send(chunk);
     });
     server.on('error', reject);
+    if (useTls) server.on('secureConnection', (ts) => logRaw('🔌 handshake TLS reçu', ts.remoteAddress, '', 'info'));
     server.listen(P.portalPort, '0.0.0.0', () => resolve({ ...server.address(), tls: useTls }));
 
     // Écoute HTTP loopback (127.0.0.1:8002) réservée au tunnel Internet (cloudflared en origine HTTP) :
@@ -593,6 +599,7 @@ function start() {
       loopbackServer = http.createServer(onReq);
       loopbackServer.on('upgrade', (req, socket, head) => server.emit('upgrade', req, socket, head));
       loopbackServer.on('error', () => { try { loopbackServer && loopbackServer.close(); } catch {} loopbackServer = null; });
+      loopbackServer.on('connection', (sk) => logRaw('🔌 connexion TCP reçue (loopback/tunnel)', sk.remoteAddress, '', 'info'));
       loopbackServer.listen(8002, '127.0.0.1');
     } catch {}
   });

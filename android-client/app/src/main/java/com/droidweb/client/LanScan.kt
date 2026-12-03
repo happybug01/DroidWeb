@@ -73,15 +73,17 @@ object LanScan {
      * même périmètre de confiance que le QR code). Utilisé pour l'auto-réparation du pinning.
      */
     fun pairInfo(host: String, portalPort: Int = 8001): LanServer? {
-        val d = getJson(trustAllClient, "https://$host:$portalPort/api/discover") ?: return null
+        val portPart = if (portalPort == 443) "" else ":$portalPort"
+        val d = getJson(trustAllClient, "https://$host$portPart/api/discover") ?: return null
         if (d.optString("app") != "DroidWeb") return null
-        val pj = getJson(trustAllClient, "https://$host:$portalPort/api/pairinfo") ?: return null
+        // pairinfo peut être 403 (mode Internet) : on accepte quand même, token vide
+        val pj = getJson(trustAllClient, "https://$host$portPart/api/pairinfo")
         return LanServer(
             host = host,
-            version = d.optString("version", pj.optString("version", "?")),
-            token = pj.optString("token", ""),
-            fp = pj.optString("fp", ""),
-            streamPort = pj.optInt("streamPort", d.optInt("streamPort", 8000)),
+            version = d.optString("version", pj?.optString("version", "?") ?: "?"),
+            token = pj?.optString("token", "") ?: "",
+            fp = pj?.optString("fp", "") ?: "",
+            streamPort = pj?.optInt("streamPort", d.optInt("streamPort", 8000)) ?: d.optInt("streamPort", 8000),
         )
     }
 

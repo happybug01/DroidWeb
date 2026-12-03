@@ -119,6 +119,20 @@ fun App() {
                     }
                 } catch (_: Exception) {}
             }
+            // Diagnostic réseau pas à pas : DNS -> TCP -> HTTPS, affiché dans la console de connexion
+            connMsg.value = "🔬 Diagnostic réseau…\n" + run {
+                val sb = StringBuilder()
+                try { java.net.InetAddress.getByName(host); sb.append("✅ DNS $host OK\n") }
+                catch (e: Exception) { sb.append("❌ DNS $host ÉCHOUÉ (${e.message})\n") }
+                try { java.net.Socket(host, portalPort).use {}; sb.append("✅ TCP $host:$portalPort OK\n") }
+                catch (e: Exception) { sb.append("❌ TCP $host:$portalPort ÉCHOUÉ (${e.message})\n") }
+                try {
+                    val pi = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LanScan.pairInfo(host, portalPort) }
+                    if (pi != null) sb.append("✅ HTTPS OK — serveur DroidWeb v${pi.version} détecté\n")
+                    else sb.append("⚠ HTTPS répond mais ce n'est pas un serveur DroidWeb\n")
+                } catch (e: Exception) { sb.append("❌ HTTPS ÉCHOUÉ (${e.message})\n") }
+                sb.toString()
+            }
             if (!d.ok) { connMsg.value = "❌ ${d.error}"; return@launch }
             connMsg.value = "✅ (50 %) Appareil trouvé : ${d.serial} (${d.model}) — ouverture du lecteur natif…"
             screen = Screen.NativePlayer(host, portalPort, d.streamPort, d.serial, token, fp, qpreset, viaPortal)
