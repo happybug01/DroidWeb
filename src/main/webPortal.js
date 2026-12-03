@@ -520,13 +520,15 @@ function start() {
         wssStream.handleUpgrade(req, socket, head, (clientWs) => {
           const useTls = fs.existsSync(path.join(P.certs, 'cert.pem'));
           const proto = useTls ? 'wss' : 'ws';
+          // Le path /stream est propre au proxy : ws-scrcpy n'attend que "/" + la query string
+          const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
           let up = null;
           try {
             const opts = {
               headers: { 'x-droidweb-token': u.searchParams.get('token') || req.headers['x-droidweb-token'] || '' },
             };
             if (useTls) opts.agent = new https.Agent({ rejectUnauthorized: false });
-            up = new WebSocket(`${proto}://127.0.0.1:${P.port}${req.url}`, opts);
+            up = new WebSocket(`${proto}://127.0.0.1:${P.port}/${qs}`, opts);
           } catch { try { clientWs.close(); } catch {} return; }
           const pipe = (from, to) => {
             from.on('message', (d, isBin) => { try { to.send(d, { binary: isBin }); } catch {} });
