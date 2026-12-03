@@ -21,9 +21,10 @@ function cfAsset() {
 
 function cfBin() { return path.join(P.root, 'tools-bin', 'cloudflared'); }
 
-async function ensureCloudflared(log = () => {}) {
+async function ensureCloudflared(log = () => {}, force = false) {
   const bin = cfBin();
-  if (fs.existsSync(bin)) return bin;
+  if (fs.existsSync(bin) && !force) return bin;
+  if (force && fs.existsSync(bin)) { try { fs.unlinkSync(bin); } catch {} log('♻️ cloudflared re-téléchargé (l\'ancien semblait poser problème).'); }
   const asset = cfAsset();
   if (!asset) throw new Error('cloudflared non supporté sur cette plateforme/architecture.');
   const dir = path.dirname(bin);
@@ -31,12 +32,10 @@ async function ensureCloudflared(log = () => {}) {
   const url = `https://github.com/cloudflare/cloudflared/releases/download/${CF_VERSION}/${asset}`;
   const dl = path.join(dir, asset);
   log(`⬇ Téléchargement de cloudflared (${asset}) ...`);
-  execFileSync('curl', ['-fL', '--retry', '3', '-o', dl, url]);
+  execFileSync('curl', ['-fL', '--retry', '3', '--max-time', '120', '-o', dl, url]);
   if (asset.endsWith('.tgz')) {
     execFileSync('tar', ['-xzf', dl, '-C', dir]);
     try { fs.unlinkSync(dl); } catch {}
-  } else if (asset.endsWith('.exe')) {
-    fs.renameSync(dl, bin);
   } else {
     fs.renameSync(dl, bin);
   }
@@ -45,12 +44,26 @@ async function ensureCloudflared(log = () => {}) {
   return bin;
 }
 
+// Vérifie que l'origine du tunnel (portail loopback 8002) répond ; démarre le portail si besoin.
+async function ensureOriginUp(log = () => {}) {
+  const http = require('http');
+  const alive = await new Promise((resolve) => {
+    const req = http.get('http://127.0.0.1:8002/healthz', (res) => { res.resume(); resolve(res.statusCode === 200); });
+    req.on('error', () => resolve(false));
+    req.setTimeout(2000, () => { req.destroy(); resolve(false); });
+  });
+  if (alive) return;
+  log('🌐 Le portail local ne répondait pas — démarrage…');
+  try { await require('./webPortal').start(); } catch (e) { log('⚠ portail: ' + e.message); }
+}
+
 let proc = null;
 
-async function startOnce(log = () => {}) {
+async function startOnce(log = () => {}, forceRedownload = false) {
   const st = loadState();
   if (st.tunnelUrl && proc) return st.tunnelUrl;
-  const bin = await ensureCloudflared(log);
+  await ensureOriginUp(log);
+  const bin = await ensureCloudflared(log, forceRedownload);
   // Origine = portail en HTTP loopback (127.0.0.1:8002) ; Cloudflare fournit le TLS public.
   // --protocol http2 = TCP 443 (passe partout) ; QUIC/UDP 2053 est souvent bloque par les box
   proc = spawn(bin, ['tunnel', '--url', 'http://127.0.0.1:8002', '--no-autoupdate', '--protocol', 'http2'], {
@@ -89,15 +102,21 @@ async function startOnce(log = () => {}) {
 }
 
 async function start(log = () => {}) {
-  try {
-    return await startOnce(log);
-  } catch (e) {
-    log(`⚠ première tentative échouée (${e.message}) — nouvel essai…`);
-    try { proc && proc.kill(); } catch {}
-    proc = null;
-    await new Promise((r) => setTimeout(r, 2000));
-    return await startOnce(log);
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      // Essai 1 : tel quel. Essais 2-3 : on re-télécharge cloudflared (binaire peut être vieux/corrompu).
+      return await startOnce(log, attempt >= 2);
+    } catch (e) {
+      lastErr = e;
+      log(`⚠ tentative ${attempt}/3 échouée (${e.message})`);
+      try { proc && proc.kill(); } catch {}
+      proc = null;
+      saveState({ tunnelUrl: null });
+      await new Promise((r) => setTimeout(r, 2000));
+    }
   }
+  throw lastErr || new Error('Échec du tunnel Cloudflare après 3 tentatives.');
 }
 
 function stop() {
