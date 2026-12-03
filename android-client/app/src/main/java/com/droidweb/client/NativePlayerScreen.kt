@@ -147,43 +147,42 @@ fun NativePlayerScreen(
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
-            if (ui.videoW > 0 && ui.videoH > 0) {
-                AndroidView(
-                    factory = { c ->
-                        SurfaceView(c).apply {
-                            holder.addCallback(object : SurfaceHolder.Callback {
-                                override fun surfaceCreated(h: SurfaceHolder) {
-                                    player.attachSurface(h.surface)
-                                    if (!started) { started = true; player.start() }
-                                }
-                                override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) {}
-                                override fun surfaceDestroyed(h: SurfaceHolder) {}
-                            })
-                            setOnTouchListener { v, ev ->
-                                val vw = ui.videoW; val vh = ui.videoH
-                                if (vw > 0 && vh > 0 && v.width > 0 && v.height > 0) {
-                                    val scale = minOf(v.width.toFloat() / vw, v.height.toFloat() / vh)
-                                    val ox = (v.width - vw * scale) / 2f
-                                    val oy = (v.height - vh * scale) / 2f
-                                    val x = ((ev.x - ox) / scale).toInt().coerceIn(0, vw - 1)
-                                    val y = ((ev.y - oy) / scale).toInt().coerceIn(0, vh - 1)
-                                    when (ev.actionMasked) {
-                                        MotionEvent.ACTION_DOWN -> player.sendTouch(ScrcpyProto.ACTION_DOWN, x, y, ScrcpyProto.BUTTON_PRIMARY)
-                                        MotionEvent.ACTION_MOVE -> player.sendTouch(ScrcpyProto.ACTION_MOVE, x, y, ScrcpyProto.BUTTON_PRIMARY)
-                                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> player.sendTouch(ScrcpyProto.ACTION_UP, x, y, 0)
-                                        MotionEvent.ACTION_SCROLL -> player.sendScroll(x, y, 0, (-ev.getAxisValue(MotionEvent.AXIS_VSCROLL) * 100).toInt())
-                                    }
-                                }
-                                true
+            AndroidView(
+                factory = { c ->
+                    SurfaceView(c).apply {
+                        holder.addCallback(object : SurfaceHolder.Callback {
+                            override fun surfaceCreated(h: SurfaceHolder) {
+                                player.attachSurface(h.surface)
+                                if (!started) { started = true; player.start() }
                             }
+                            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) {}
+                            override fun surfaceDestroyed(h: SurfaceHolder) {}
+                        })
+                        setOnTouchListener { v, ev ->
+                            val vw = ui.videoW; val vh = ui.videoH
+                            if (vw > 0 && vh > 0 && v.width > 0 && v.height > 0) {
+                                val scale = minOf(v.width.toFloat() / vw, v.height.toFloat() / vh)
+                                val ox = (v.width - vw * scale) / 2f
+                                val oy = (v.height - vh * scale) / 2f
+                                val x = ((ev.x - ox) / scale).toInt().coerceIn(0, vw - 1)
+                                val y = ((ev.y - oy) / scale).toInt().coerceIn(0, vh - 1)
+                                when (ev.actionMasked) {
+                                    MotionEvent.ACTION_DOWN -> player.sendTouch(ScrcpyProto.ACTION_DOWN, x, y, ScrcpyProto.BUTTON_PRIMARY)
+                                    MotionEvent.ACTION_MOVE -> player.sendTouch(ScrcpyProto.ACTION_MOVE, x, y, ScrcpyProto.BUTTON_PRIMARY)
+                                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> player.sendTouch(ScrcpyProto.ACTION_UP, x, y, 0)
+                                    MotionEvent.ACTION_SCROLL -> player.sendScroll(x, y, 0, (-ev.getAxisValue(MotionEvent.AXIS_VSCROLL) * 100).toInt())
+                                }
+                            }
+                            true
                         }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(ui.videoW.toFloat() / ui.videoH.toFloat())
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
-                )
-            } else {
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(if (ui.videoW > 0 && ui.videoH > 0) ui.videoW.toFloat() / ui.videoH.toFloat() else 9f / 19.5f)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp))
+            )
+            if (ui.videoW == 0 || ui.videoH == 0) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.size(12.dp))
