@@ -9,7 +9,16 @@ const os = require('os');
 const { spawn, execFileSync } = require('child_process');
 const { P, loadState, saveState } = require('./paths');
 
-const CF_VERSION = 'latest'; // toujours la derniere version (les vieilles peuvent etre refusees par Cloudflare)
+// On résout le vrai tag de la derniere release via l'API GitHub
+// (releases/download/latest/... n'existe pas -> 404)
+function resolveLatestCfVersion() {
+  try {
+    const out = execFileSync('curl', ['-sfL', '--max-time', '20', 'https://api.github.com/repos/cloudflare/cloudflared/releases/latest'], { encoding: 'utf8' });
+    const m = out.match(/"tag_name"\s*:\s*"([^"]+)"/);
+    if (m) return m[1];
+  } catch {}
+  return '2025.11.1'; // repli sur une version récente connue
+}
 
 function cfAsset() {
   const p = process.platform, a = process.arch;
@@ -29,7 +38,7 @@ async function ensureCloudflared(log = () => {}, force = false) {
   if (!asset) throw new Error('cloudflared non supporté sur cette plateforme/architecture.');
   const dir = path.dirname(bin);
   fs.mkdirSync(dir, { recursive: true });
-  const url = `https://github.com/cloudflare/cloudflared/releases/download/${CF_VERSION}/${asset}`;
+  const url = `https://github.com/cloudflare/cloudflared/releases/download/${resolveLatestCfVersion()}/${asset}`;
   const dl = path.join(dir, asset);
   log(`⬇ Téléchargement de cloudflared (${asset}) ...`);
   execFileSync('curl', ['-fL', '--retry', '3', '--max-time', '120', '-o', dl, url]);

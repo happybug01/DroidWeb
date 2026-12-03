@@ -1,6 +1,6 @@
 {
   "name": "droidweb",
-  "version": "1.7.8",
+  "version": "1.7.9",
   "description": "DroidWeb — le vrai Android sur votre ordinateur, piloté depuis téléphone, tablette ou navigateur",
   "main": "src/main/main.js",
   "license": "MIT",
