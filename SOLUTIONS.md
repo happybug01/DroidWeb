@@ -89,3 +89,11 @@ Fais ça et envoie le résultat :
 Depuis la v1.10.0, le QR code (Wi-Fi **et** Internet) contient une **clé d'appairage persistante** (`deviceId` + `deviceKey`, QR v2). Au premier scan, le téléphone reçoit la clé ; ensuite, chaque requête est signée par **HMAC-SHA256(deviceKey, "droidweb-v1:"+deviceId+":"+ts)** (fenêtre 120 s) via les headers `x-droidweb-device` / `x-droidweb-ts` / `x-droidweb-auth`. Le serveur reconnaît l'appareil appairé **sans token ni re-scan** : la console PC affiche « appareil reconnu: <nom> » et la liste des appareils appairés (onglet Console, bouton « Oublier » pour révoquer).
 - Si le token global expire ou est refusé, le client retombe automatiquement sur sa clé persistante.
 - Test : `node logs/test-pairage.js` (pairinfo v2 → HMAC valide = 200, HMAC faux = 403).
+
+## 11. Appairage par Bluetooth LE (v1.11.0) — le premier scan sans QR code
+
+Le Mac peut s'annoncer en **Bluetooth LE** : bouton « 🔵 Annoncer ce Mac en Bluetooth » (onglet Console). Un mini-app Swift embarqué (`assets/tools/DroidWebBLE.app`, copié à un chemin fixe `~/DroidWeb/tools-bin` pour garder l'autorisation macOS) annonce le service **0xFE44** avec un paquet binaire : `DW` + version(3) + IP(4) + port(2) + flag Internet(1) + nom du Mac.
+- Côté téléphone : « 🔵 Appairer par Bluetooth » scanne (15 s), trouve le Mac, puis récupère la **clé persistante** en HTTPS (`/api/pairinfo`, TLS + empreinte SPKI réelle) → appairé, plus besoin de QR.
+- macOS demande d'autoriser Bluetooth **une seule fois** (popup système au premier lancement du mini-app).
+- Le paquet est validé : `44 57 03 c0 a8 01 3c 1f 41 01 …` = 192.168.1.60:8001. Parseur testé en unitaire (5/5 tests OK, `BleParseTest`).
+- Limites BLE : 31 octets max → on ne passe que IP/port/nom en BLE ; la clé (32 octets) passe toujours par HTTPS chiffré. Le Bluetooth sert à découvrir le Mac à portée, le Wi-Fi local reste nécessaire pour le transfert de clé (ou le relais Internet via le QR Internet).
