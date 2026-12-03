@@ -14,6 +14,12 @@ DroidWeb installe l'émulateur Android officiel de Google (le vrai système Andr
 └────────────────────────────┘                          └──────────────────────────┘
 ```
 
+## 📖 Problèmes connus, causes et solutions
+
+Un document long et à jour explique l'architecture réseau, **tous les problèmes rencontrés et corrigés** (avec la cause racine de chacun), le problème ouvert en cours (connexion téléphone) et comment le diagnostiquer, la sécurité, et comment builder/publier :
+
+👉 **[PROBLÈMES.md](PROBLÈMES.md)**
+
 ## ⬇️ Télécharger (toujours la dernière version)
 
 | Plateforme | Lien direct |
