@@ -45,7 +45,20 @@ Dernière version : v1.8.3 — toujours télécharger via `releases/latest/downl
 
 Onglet **🖥 Console** : connectés actuellement (IP, via LAN/Internet, heure) + historique horodaté avec statut : 🟡 en cours, 🟢 réussi, ❌ échoué (+ raison : token invalide, HTTP xxx, erreur ws-scrcpy…), ⚫ déconnecté, 🔌 handshakes TLS reçus. Rafraîchi automatiquement.
 
-## 6. Problème ouvert actuel : téléphone bloqué à « Connexion… 5 % » — checklist de diagnostic (v1.8.3)
+## 6. Téléphone bloqué à « Connexion… 5 % » — diagnostic (v1.8.3) — RÉSULTAT DU TEST SERVEUR : tout est VERT côté Mac
+
+Test exécuté en conditions réelles sur le Mac (v1.8.3) : LAN via 192.168.1.x ✅, relais Internet auto (Cloudflare) ✅, puis client simulé **depuis l'extérieur** via l'URL publique : `/api/discover` ✅, `/api/devices` avec token ✅, 403 sans token ✅, `/api/pairinfo` 403 (LAN-only) ✅, **WS `/stream` ouvert et 175 Ko de H.264 reçus en 20 s** ✅. La console PC voit la vraie IP publique du client et loggue les tentatives échouées avec la raison.
+
+→ **Conclusion : le serveur (LAN + Internet) fonctionne parfaitement.** Si le téléphone bloque à 5 %, le problème est entre le téléphone et le Mac (réseau), pas dans l'app PC. Checklist :
+
+1. **Sur le téléphone**, lance la connexion → lis le diagnostic affiché : `✅/❌ DNS <host>`, `✅/❌ TCP <host:port> (raison)`, `✅/❌ HTTPS (DroidWeb détecté / raison)`.
+   - ❌ DNS → mauvais QR scanné, ou relais éteint au moment du scan.
+   - ❌ TCP → téléphone pas sur le même Wi-Fi (vérifier IP 192.168.1.x des deux côtés), pare-feu/routeur, ou relais down. Test : depuis un autre appareil du Wi-Fi, ouvrir `https://<IP-du-Mac>:8001/healthz` → doit répondre `ok`.
+   - ❌ HTTPS → refaire l'appairage (scan réseau / QR) pour avoir le bon token + empreinte.
+2. **Sur le Mac**, onglet **🖥 Console** pendant la tentative : vois-tu `🔌 handshake TLS reçu` depuis une IP **autre que 127.0.0.1** ? Si oui → le téléphone arrive, le blocage est token/cert (refaire l'appairage). Si non → le téléphone n'atteint pas le Mac (Wi-Fi/box) → teste en mode **Internet** (§4).
+3. En mode Internet : le relais doit être « 🟢 actif via … » **au moment du scan du QR** (l'URL expire si le tunnel est coupé).
+
+## 6-bis. (archive) Checklist d'origine
 
 Fais ça et envoie le résultat :
 
