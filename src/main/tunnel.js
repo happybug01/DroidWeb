@@ -9,7 +9,7 @@ const os = require('os');
 const { spawn, execFileSync } = require('child_process');
 const { P, loadState, saveState } = require('./paths');
 
-const CF_VERSION = '2024.12.1';
+const CF_VERSION = 'latest'; // toujours la derniere version (les vieilles peuvent etre refusees par Cloudflare)
 
 function cfAsset() {
   const p = process.platform, a = process.arch;
@@ -47,21 +47,27 @@ async function ensureCloudflared(log = () => {}) {
 
 let proc = null;
 
-async function start(log = () => {}) {
+async function startOnce(log = () => {}) {
   const st = loadState();
   if (st.tunnelUrl && proc) return st.tunnelUrl;
   const bin = await ensureCloudflared(log);
   // Origine = portail en HTTP loopback (127.0.0.1:8002) ; Cloudflare fournit le TLS public.
+  // --protocol http2 = TCP 443 (passe partout) ; QUIC/UDP 2053 est souvent bloque par les box
   proc = spawn(bin, ['tunnel', '--url', 'http://127.0.0.1:8002', '--no-autoupdate', '--protocol', 'http2'], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   return new Promise((resolve, reject) => {
     let buf = '';
-    const timer = setTimeout(() => { reject(new Error('Timeout tunnel Cloudflare (30 s) — réessayez.')); }, 30000);
+    let done = false;
+    const timer = setTimeout(() => {
+      if (!done) { done = true; try { proc && proc.kill(); } catch {} reject(new Error('Timeout tunnel Cloudflare (45 s) — vérifiez votre connexion Internet, puis réessayez.')); }
+    }, 45000);
     const onData = (d) => {
+      if (done) return;
       buf += d.toString();
       const m = buf.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
       if (m) {
+        done = true;
         clearTimeout(timer);
         const url = m[0];
         saveState({ tunnelUrl: url, tunnelSince: new Date().toISOString() });
@@ -71,13 +77,27 @@ async function start(log = () => {}) {
     };
     proc.stdout.on('data', onData);
     proc.stderr.on('data', onData);
+    proc.on('error', (e) => { if (!done) { done = true; clearTimeout(timer); reject(e); } });
     proc.on('exit', (code) => {
       clearTimeout(timer);
       proc = null;
       saveState({ tunnelUrl: null });
-      if (code && code !== 0) log(`⚠ cloudflared s'est arrêté (code ${code}).`);
+      if (!done) { done = true; reject(new Error(`cloudflared s'est arrêté immédiatement (code ${code}) — réessayez.`)); }
+      else if (code && code !== 0) log(`⚠ cloudflared s'est arrêté (code ${code}).`);
     });
   });
+}
+
+async function start(log = () => {}) {
+  try {
+    return await startOnce(log);
+  } catch (e) {
+    log(`⚠ première tentative échouée (${e.message}) — nouvel essai…`);
+    try { proc && proc.kill(); } catch {}
+    proc = null;
+    await new Promise((r) => setTimeout(r, 2000));
+    return await startOnce(log);
+  }
 }
 
 function stop() {
