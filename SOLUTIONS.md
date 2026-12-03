@@ -83,3 +83,9 @@ Fais ça et envoie le résultat :
 ## 9. Rebuild / publier (mainteneur)
 
 `./scripts/publish-release.sh vX.Y.Z` (token dans `~/.droidweb_gh_token`, jamais dans le dépôt). Build desktop 6 cibles via electron-builder (arm64 puis x64), APK via gradle. Ne pas lancer gradle et electron-builder en même temps.
+
+## 10. Appairage persistant par clé (v1.10.0) — plus besoin de re-scanner le QR
+
+Depuis la v1.10.0, le QR code (Wi-Fi **et** Internet) contient une **clé d'appairage persistante** (`deviceId` + `deviceKey`, QR v2). Au premier scan, le téléphone reçoit la clé ; ensuite, chaque requête est signée par **HMAC-SHA256(deviceKey, "droidweb-v1:"+deviceId+":"+ts)** (fenêtre 120 s) via les headers `x-droidweb-device` / `x-droidweb-ts` / `x-droidweb-auth`. Le serveur reconnaît l'appareil appairé **sans token ni re-scan** : la console PC affiche « appareil reconnu: <nom> » et la liste des appareils appairés (onglet Console, bouton « Oublier » pour révoquer).
+- Si le token global expire ou est refusé, le client retombe automatiquement sur sa clé persistante.
+- Test : `node logs/test-pairage.js` (pairinfo v2 → HMAC valide = 200, HMAC faux = 403).
