@@ -110,22 +110,68 @@ async function startOnce(log = () => {}, forceRedownload = false) {
   });
 }
 
-async function start(log = () => {}) {
-  let lastErr = null;
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      // Essai 1 : tel quel. Essais 2-3 : on re-télécharge cloudflared (binaire peut être vieux/corrompu).
-      return await startOnce(log, attempt >= 2);
-    } catch (e) {
-      lastErr = e;
-      log(`⚠ tentative ${attempt}/3 échouée (${e.message})`);
-      try { proc && proc.kill(); } catch {}
+// Relais alternatif gratuit et sans compte : localhost.run via SSH (vrai TLS, WebSocket OK)
+async function startOnceSshRun(log = () => {}) {
+  const st = loadState();
+  if (st.tunnelUrl && st.tunnelVia === 'sshrun' && proc) return st.tunnelUrl;
+  await ensureOriginUp(log);
+  proc = spawn('ssh', [
+    '-o', 'StrictHostKeyChecking=no',
+    '-o', 'ServerAliveInterval=30',
+    '-o', 'ExitOnForwardFailure=yes',
+    '-R', '80:localhost:8002',
+    'nokey@localhost.run',
+  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  return new Promise((resolve, reject) => {
+    let buf = '';
+    let done = false;
+    const timer = setTimeout(() => {
+      if (!done) { done = true; try { proc && proc.kill(); } catch {} reject(new Error('Timeout tunnel SSH (45 s).')); }
+    }, 45000);
+    const onData = (d) => {
+      if (done) return;
+      buf += d.toString();
+      const m = buf.match(/https:\/\/[a-z0-9.-]+\.lhr\.life/i);
+      if (m) {
+        done = true;
+        clearTimeout(timer);
+        const url = m[0];
+        saveState({ tunnelUrl: url, tunnelSince: new Date().toISOString(), tunnelVia: 'sshrun' });
+        log(`🌍 Tunnel Internet actif (via SSH localhost.run) : ${url}`);
+        resolve(url);
+      }
+    };
+    proc.stdout.on('data', onData);
+    proc.stderr.on('data', onData);
+    proc.on('error', (e) => { if (!done) { done = true; clearTimeout(timer); reject(e); } });
+    proc.on('exit', (code) => {
+      clearTimeout(timer);
       proc = null;
-      saveState({ tunnelUrl: null });
-      await new Promise((r) => setTimeout(r, 2000));
+      saveState({ tunnelUrl: null, tunnelVia: null });
+      if (!done) { done = true; reject(new Error(`ssh arrêté (code ${code}) — réessayez.`)); }
+    });
+  });
+}
+
+// mode: 'auto' (Cloudflare puis SSH en secours) | 'cloudflare' | 'sshrun'
+async function start(log = () => {}, mode = 'auto') {
+  const run = async (which, forceRedownload) => {
+    if (which === 'sshrun') return startOnceSshRun(log);
+    let lastErr = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try { return await startOnce(log, forceRedownload || attempt >= 2); }
+      catch (e) { lastErr = e; log(`⚠ Cloudflare tentative ${attempt} échouée (${e.message})`); try { proc && proc.kill(); } catch {} proc = null; saveState({ tunnelUrl: null }); await new Promise((r) => setTimeout(r, 1500)); }
     }
+    throw lastErr;
+  };
+  if (mode === 'sshrun') return run('sshrun');
+  if (mode === 'cloudflare') return run('cloudflare', true);
+  // auto : Cloudflare d'abord, SSH en secours
+  try { return await run('cloudflare'); }
+  catch (e) {
+    log(`⚠ Cloudflare indisponible (${e.message}) — bascule sur SSH localhost.run…`);
+    return await run('sshrun');
   }
-  throw lastErr || new Error('Échec du tunnel Cloudflare après 3 tentatives.');
 }
 
 function stop() {
@@ -136,7 +182,7 @@ function stop() {
 
 function status() {
   const st = loadState();
-  return { url: (proc && st.tunnelUrl) ? st.tunnelUrl : null, active: !!(proc && st.tunnelUrl) };
+  return { url: (proc && st.tunnelUrl) ? st.tunnelUrl : null, active: !!(proc && st.tunnelUrl), via: st.tunnelVia || null };
 }
 
 module.exports = { start, stop, status };

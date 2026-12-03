@@ -183,7 +183,7 @@ async function refreshPortal() {
     // État du tunnel Internet (lecture seule ici ; le QR est mis en cache au clic sur Activer)
     try {
       const ts = await window.droid.tunnelStatus();
-      $('#tunnel-state').textContent = ts.active ? '🟢 actif' : 'inactif';
+      $('#tunnel-state').textContent = ts.active ? ('🟢 actif' + (ts.via ? ' via ' + (ts.via === 'sshrun' ? 'SSH localhost.run' : 'Cloudflare') : '')) : 'inactif';
       $('#btn-tunnel').textContent = ts.active ? '⏹ Désactiver l\'accès Internet' : '🌍 Activer l\'accès Internet';
       if (ts.active && ts.url) {
         $('#tunnel-info').classList.remove('hidden');
@@ -264,7 +264,7 @@ async function refreshNetMode() {
     // Ne pas écraser le choix de l'utilisateur pendant la création du tunnel
     if (ts.active && radio && radio.value !== 'internet') radio.checked = false, document.querySelector('input[name="netmode"][value="internet"]').checked = true;
     if (!ts.active && radio && radio.value === 'internet' && $('#tunnel-state').textContent.includes('⏳')) return; // création en cours
-    $('#tunnel-state').textContent = ts.active ? '🟢 actif' : 'inactif';
+    $('#tunnel-state').textContent = ts.active ? ('🟢 actif' + (ts.via ? ' via ' + (ts.via === 'sshrun' ? 'SSH localhost.run' : 'Cloudflare') : '')) : 'inactif';
     $('#btn-tunnel').textContent = ts.active ? '⏹ Désactiver l\'accès Internet' : '🌍 Activer l\'accès Internet';
     $('#btn-tunnel').disabled = $('#tunnel-state').textContent.includes('⏳');
     if (ts.active && ts.url) {
@@ -282,7 +282,8 @@ async function setInternetMode(on) {
     $('#btn-tunnel').disabled = true;
     $('#tunnel-state').textContent = '⏳ création du tunnel Cloudflare…';
     try {
-      const r = await window.droid.tunnelStart();
+      const mode = ($('#sel-tunnel-mode') && $('#sel-tunnel-mode').value) || 'auto';
+      const r = await window.droid.tunnelStart(mode);
       if (r && r.url) {
         $('#tunnel-info').classList.remove('hidden');
         $('#tunnel-url').textContent = r.url;

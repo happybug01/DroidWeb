@@ -120,6 +120,11 @@
           <span><b>🌍 Internet</b> — n'importe où (4G/5G) via un tunnel Cloudflare gratuit : génère une URL publique + un QR « Accès Internet ».</span></label>
         <div class="row" style="gap:10px;align-items:center;margin-top:8px">
           <button class="btn primary" id="btn-tunnel">🌍 Activer l'accès Internet</button>
+          <select id="sel-tunnel-mode" title="Relais Internet utilisé">
+            <option value="auto" selected>Auto (Cloudflare, puis SSH si besoin)</option>
+            <option value="cloudflare">Cloudflare</option>
+            <option value="sshrun">SSH (localhost.run)</option>
+          </select>
           <span class="hint" id="tunnel-state">inactif</span>
         </div>
         <div id="tunnel-info" class="hidden" style="margin-top:12px">

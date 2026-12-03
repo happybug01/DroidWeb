@@ -323,13 +323,13 @@ ipcMain.handle('portal:open', async () => {
 });
 
 // ---------- Tunnel Internet (Cloudflare quick tunnel, gratuit, sans compte) ----------
-ipcMain.handle('tunnel:start', async () => {
+ipcMain.handle('tunnel:start', async (ev, mode) => {
   const tunnel = require('./tunnel');
-  const url = await tunnel.start(log);
+  const url = await tunnel.start(log, mode || 'auto');
   // QR « Accès Internet » pour l'app mobile : JSON {url, token, mode:"internet"} — PAS de fp (cert Cloudflare tournant)
   const pairPayload = JSON.stringify({ url, token: require('./paths').pairToken(), mode: 'internet', v: 1 });
   const pairQr = await QRCode.toDataURL(pairPayload, { margin: 1, width: 300 }).catch(() => null);
-  return { url, pairQr, pairPayload };
+  return { url, pairQr, pairPayload, via: require('./tunnel').status().via };
 });
 ipcMain.handle('tunnel:stop', () => { require('./tunnel').stop(); return require('./tunnel').status(); });
 ipcMain.handle('tunnel:status', () => require('./tunnel').status());
