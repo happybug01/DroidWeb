@@ -162,6 +162,7 @@
             <p class="hint">Scannez le QR code avec l'appareil photo, ou tapez l'adresse dans le navigateur. L'application <b>DroidWeb Client</b> (onglet Mes APK) offre en plus le scan réseau et les tests de puissance.</p>
             <button class="btn ghost" id="btn-open-browser">🌐 Ouvrir dans ce navigateur</button>
             <button class="btn ghost" id="btn-open-welcome">📄 Ouvrir la page d'accueil</button>
+            <button class="btn ghost" id="btn-goto-portal-ble2">🔵 Appairer par Bluetooth (sans QR) → onglet Portail</button>
           </div>
         </div>
       </div>
@@ -182,6 +183,15 @@
             <p class="hint">Token : <code id="portal-token"></code> · Certificat : <code id="portal-fp"></code></p>
           </div>
         </div>
+      </div>
+      <div class="card">
+        <h3>🔵 Appairer un téléphone par Bluetooth (sans QR code)</h3>
+        <p class="hint">Ce Mac s'annonce en Bluetooth : sur le téléphone, ouvrez <b>DroidWeb Client</b> → « 🔵 Appairer par Bluetooth » en étant à côté du Mac, et l'appairage se fait tout seul (la clé persistante est ensuite transférée en HTTPS chiffré). macOS peut demander d'autoriser Bluetooth <b>une seule fois</b>.</p>
+        <div class="row-btns">
+          <button class="btn primary" id="ble-start">🔵 Annoncer ce Mac en Bluetooth</button>
+          <button class="btn ghost" id="ble-stop">Arrêter l'annonce</button>
+        </div>
+        <div id="ble-status" class="hint" style="margin-top:8px">Annonce inactive.</div>
       </div>
       <div class="card">
         <h3>Adresse du portail</h3>
@@ -316,11 +326,9 @@
         <div id="paired-list" class="hint">Chargement…</div>
       </div>
       <div class="card">
-        <h3>🔵 Appairage par Bluetooth (sans QR code)</h3>
-        <p class="hint">Ce Mac s'annonce en Bluetooth : sur le téléphone, ouvrez DroidWeb → « 🔵 Appairer par Bluetooth » à côté du Mac, et l'appairage se fait tout seul (la clé est ensuite transférée en HTTPS chiffré). macOS peut demander d'autoriser Bluetooth une première fois.</p>
-        <button class="btn primary" id="ble-start">🔵 Annoncer ce Mac en Bluetooth</button>
-        <button class="btn ghost" id="ble-stop">Arrêter l'annonce</button>
-        <div id="ble-status" class="hint">Annonce inactive.</div>
+        <h3>🔵 Appairage par Bluetooth</h3>
+        <p class="hint">Le bouton « Annoncer ce Mac en Bluetooth » est dans l'onglet <b>🌐 Portail</b> (à côté du QR d'appairage).</p>
+        <button class="btn ghost" id="btn-goto-portal-ble">Aller à l'onglet Portail</button>
       </div>
       <div class="card">
         <h3>🟢 Connectés actuellement</h3>

@@ -14,7 +14,7 @@ function showPage(name) {
   $$('.page').forEach((x) => x.classList.toggle('active', x.id === 'page-' + name));
   window.droid.uiPage(name);
   if (name === 'emulator') refreshEmu();
-  if (name === 'portal') refreshPortal();
+  if (name === 'portal') { refreshPortal(); initBle(); }
   if (name === 'console') refreshConsole();
   if (name === 'apks') { refreshApks(); refreshApps(); }
   if (name === 'settings') { refreshSettings(); refreshAudioState(); }
@@ -244,6 +244,22 @@ $('#portal-url').addEventListener('click', (e) => { navigator.clipboard.writeTex
 setInterval(() => { if ($('#page-portal').classList.contains('active')) refreshPortal(); }, 5000);
 
 // ---------- Console (connexions en direct) ----------
+
+// ---------- Annonce Bluetooth (bouton dans l'onglet Portail) ----------
+let bleWired = false;
+async function initBle() {
+  if (bleWired) return; bleWired = true;
+  const bs = $('#ble-status');
+  const updBle = async () => { const st = await window.droid.bleStatus(); if (bs) bs.textContent = st.ok ? '🟢 Annonce Bluetooth active — détectable depuis l\'app téléphone.' : 'Annonce inactive.'; };
+  updBle();
+  const g1 = $('#btn-goto-portal-ble'), g2 = $('#btn-goto-portal-ble2');
+  if (g1) g1.onclick = () => showPage('portal');
+  if (g2) g2.onclick = () => showPage('portal');
+  const b1 = $('#ble-start'), b2 = $('#ble-stop');
+  if (b1) b1.onclick = async () => { const r = await window.droid.bleStart(); if (bs) bs.textContent = r.ok ? '🟢 Annonce Bluetooth démarrée.' : '❌ ' + (r.error || 'indisponible'); };
+  if (b2) b2.onclick = async () => { await window.droid.bleStop(); updBle(); };
+}
+
 async function refreshConsole() {
   try {
     // Appareils appairés (clés persistantes)
@@ -253,12 +269,6 @@ async function refreshConsole() {
         ? paired.map(p => `🔑 <b>${p.name}</b> — appairé le ${new Date(p.since).toLocaleString()}${p.lastSeen ? `, vu le ${new Date(p.lastSeen).toLocaleString()}` : ''} <button class="btn ghost mini" data-forget="${p.deviceId}">Oublier</button>`).join('<br>')
         : 'Aucun appareil appairé — scannez le QR avec un téléphone pour l\'appairer.';
       $$('#paired-list [data-forget]').forEach(b => b.onclick = async () => { await window.droid.portalPaired(b.dataset.forget); refreshConsole(); });
-  const bs = $('#ble-status');
-  const updBle = async () => { const st = await window.droid.bleStatus(); if (bs) bs.textContent = st.ok ? '🟢 Annonce Bluetooth active — détectable depuis l\'app téléphone.' : 'Annonce inactive.'; };
-  updBle();
-  const b1 = $('#ble-start'), b2 = $('#ble-stop');
-  if (b1) b1.onclick = async () => { const r = await window.droid.bleStart(); if (bs) bs.textContent = r.ok ? '🟢 Annonce Bluetooth démarrée.' : '❌ ' + (r.error || 'indisponible'); };
-  if (b2) b2.onclick = async () => { await window.droid.bleStop(); updBle(); };
     } catch {}
     const cl = await window.droid.portalClients();
     $('#console-active').innerHTML = cl.active.length
@@ -527,6 +537,7 @@ window.droid.onUpdateReady(() => { $('#btn-install-update').textContent = '✅ R
 runBench();
 refreshEmu();
 refreshPortal();
+initBle();
 checkUpdate(true);
 (async () => { // restaure la dernière page ouverte (persistance)
   try {
