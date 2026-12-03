@@ -32,7 +32,13 @@ function ensureCerts() {
 function checkToken(req, url) {
   const required = pairToken();
   if (!required) return true;
-  const t = url.searchParams.get('token') || req.headers['x-droidweb-token'];
+  let t = url.searchParams.get('token') || req.headers['x-droidweb-token'];
+  // Les sous-ressources d'une page (js/css/favicon) n'ont pas ?token= dans l'URL :
+  // on récupère le token depuis le Referer de la page (qui, elle, l'a).
+  if (!t) {
+    const m = String(req.headers['referer'] || '').match(/[?&]token=([^&]+)/);
+    if (m) t = decodeURIComponent(m[1]);
+  }
   return t === required;
 }
 
