@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
 const { WebSocketServer, WebSocket } = require('ws');
-const { P, loadState, pairToken, certFingerprint } = require('./paths');
+const { P, loadState, pairToken, certFingerprint, pairedDevices, issueDevice, verifyDeviceAuth, forgetDevice } = require('./paths');
 const emu = require('./emulatorControl');
 const audioBridge = require('./audioBridge');
 const APP_VERSION = require('../../package.json').version;
@@ -39,7 +39,17 @@ function checkToken(req, url) {
     const m = String(req.headers['referer'] || '').match(/[?&]token=([^&]+)/);
     if (m) t = decodeURIComponent(m[1]);
   }
-  return t === required;
+  if (t === required) return true;
+  // Appareil appairé (clé persistante) : auth par HMAC, la clé ne transite jamais.
+  // Headers : x-droidweb-device, x-droidweb-ts, x-droidweb-auth (HMAC-SHA256 base64url)
+  const dev = req.headers['x-droidweb-device'];
+  const ts = req.headers['x-droidweb-ts'];
+  const hmac = req.headers['x-droidweb-auth'];
+  if (dev && ts && hmac) {
+    const d = verifyDeviceAuth(String(dev), String(ts), String(hmac));
+    if (d) { req.pairedDevice = d; return true; }
+  }
+  return false;
 }
 
 // Vrai si l'IP est privée/loopback (LAN) — faux si publique (Internet, ex. via tunnel Cloudflare)
@@ -465,9 +475,10 @@ async function handle(req, res) {
       return;
     }
     console.log(`[pairinfo] appairage demandé depuis ${ip}`);
-    logConn('🔑 appairage RÉUSSI (token+empreinte remis)', req, '', 'ok');
+    const issued = issueDevice('Appareil ' + clientIP(req));
+    logConn('🔑 appairage RÉUSSI — clé persistante délivrée pour ' + issued.deviceId, req, '', 'ok');
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ app: 'DroidWeb', version: APP_VERSION, token: pairToken(), fp: certFingerprint(), port: P.portalPort, streamPort: P.port }));
+    res.end(JSON.stringify({ app: 'DroidWeb', version: APP_VERSION, token: pairToken(), fp: certFingerprint(), port: P.portalPort, streamPort: P.port, v: 2, deviceId: issued.deviceId, deviceKey: issued.key, deviceName: issued.name }));
     return;
   }
 
@@ -476,6 +487,15 @@ async function handle(req, res) {
     logConn('❌ tentative ÉCHOUÉE', req, url.pathname, 'err', 'token invalide');
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('🔒 Token DroidWeb invalide. Scannez le QR code affiché dans l\'application DroidWeb sur l\'ordinateur.');
+    return;
+  }
+
+  // Gestion des appareils appairés (clés persistantes) — token global requis
+  if (url.pathname === '/api/paired') {
+    if (url.searchParams.get('forget')) { forgetDevice(url.searchParams.get('forget')); }
+    const list = Object.entries(pairedDevices()).map(([id, d]) => ({ deviceId: id, name: d.name, since: d.since, lastSeen: d.lastSeen }));
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ devices: list }));
     return;
   }
 
@@ -495,7 +515,7 @@ async function handle(req, res) {
   }
 
   if (url.pathname === '/api/devices') {
-    logConn('🔍 consultation des appareils EN COURS', req, '', 'en-cours');
+    logConn('🔍 consultation des appareils EN COURS' + (req.pairedDevice ? ' — appareil reconnu: ' + req.pairedDevice.name : ''), req, '', 'en-cours');
     try {
       const devices = await listDevices();
       logConn('🔍 consultation des appareils RÉUSSIE', req, devices.length + ' appareil(s)', 'ok');

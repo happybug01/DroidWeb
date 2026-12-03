@@ -22,6 +22,44 @@ const P = {
   certs: path.join(ROOT, 'certs'),
 };
 
+// ---------- Appareils appairés (clé persistante, comme un appairage Bluetooth) ----------
+// state.json -> pairedDevices: { deviceId: { key, name, since, lastSeen } }
+function cryptoRand(n = 32) {
+  return require('crypto').randomBytes(n).toString('base64url');
+}
+function pairedDevices() {
+  const st = loadState();
+  return st.pairedDevices || {};
+}
+function issueDevice(name = 'Appareil') {
+  const st = loadState();
+  const devices = st.pairedDevices || {};
+  const deviceId = cryptoRand(12);
+  const key = cryptoRand(32);
+  devices[deviceId] = { key, name, since: new Date().toISOString(), lastSeen: null };
+  saveState({ pairedDevices: devices });
+  return { deviceId, key, name };
+}
+function verifyDeviceAuth(deviceId, ts, hmac) {
+  // HMAC-SHA256(key, "droidweb-v1:"+deviceId+":"+ts), fenêtre 120 s
+  const d = pairedDevices()[deviceId];
+  if (!d) return null;
+  const t = parseInt(ts || '0', 10);
+  if (!t || Math.abs(Date.now() - t) > 120000) return null;
+  const crypto = require('crypto');
+  const expect = crypto.createHmac('sha256', d.key).update(`droidweb-v1:${deviceId}:${t}`).digest('base64url');
+  if (expect !== hmac) return null;
+  d.lastSeen = new Date().toISOString();
+  saveState({ pairedDevices: pairedDevices() });
+  return d;
+}
+function forgetDevice(deviceId) {
+  const st = loadState();
+  const devices = st.pairedDevices || {};
+  delete devices[deviceId];
+  saveState({ pairedDevices: devices });
+}
+
 function pairToken() {
   const s = loadState();
   if (s.pairToken) return s.pairToken;
@@ -66,4 +104,4 @@ function saveState(patch) {
   return s;
 }
 
-module.exports = { P, ensureDirs, loadState, saveState, ROOT, pairToken, certFingerprint };
+module.exports = { P, ensureDirs, loadState, saveState, ROOT, pairToken, certFingerprint, pairedDevices, issueDevice, verifyDeviceAuth, forgetDevice };

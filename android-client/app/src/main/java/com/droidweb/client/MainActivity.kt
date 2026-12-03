@@ -52,7 +52,7 @@ class MainActivity : ComponentActivity() {
 sealed class Screen {
     object Connect : Screen()
     data class Player(val url: String) : Screen()
-    data class NativePlayer(val host: String, val portalPort: Int, val streamPort: Int, val udid: String, val token: String, val fp: String, val qpreset: String = "auto", val viaPortal: Boolean = false) : Screen()
+    data class NativePlayer(val host: String, val portalPort: Int, val streamPort: Int, val udid: String, val token: String, val fp: String, val qpreset: String = "auto", val viaPortal: Boolean = false, val deviceId: String = "", val deviceKey: String = "") : Screen()
     object Bench : Screen()
     object QrScan : Screen()
 }
@@ -89,7 +89,9 @@ fun App() {
             val prefs = ctx.getSharedPreferences("droidweb", android.content.Context.MODE_PRIVATE)
             val server = prefs.getString("server", "") ?: ""
             val token = prefs.getString("token", "") ?: ""
-            if (server.isBlank() || token.isBlank()) { connMsg.value = "❌ Pas appairé : scannez d'abord le QR code affiché sur l'ordinateur."; return@launch }
+            val deviceId0 = prefs.getString("deviceId", "") ?: ""
+            val deviceKey0 = prefs.getString("deviceKey", "") ?: ""
+            if (server.isBlank() || (token.isBlank() && (deviceId0.isBlank() || deviceKey0.isBlank()))) { connMsg.value = "❌ Pas appairé : scannez d'abord le QR code affiché sur l'ordinateur."; return@launch }
             val mode = prefs.getString("mode", "lan") ?: "lan"
             val host = server.substringBefore(":")
             val viaPortal = true // stratégie unique : tout passe par le portail (8001 LAN / 443 Internet), jamais le port 8000 directement
@@ -97,7 +99,7 @@ fun App() {
             var fp = prefs.getString("fp", "") ?: ""
             if (viaPortal) fp = "" // mode Internet : vrai certificat Cloudflare, pas de pinning
             val qpreset = prefs.getString("qpreset", "auto") ?: "auto"
-            var d = NativePlayer.discover(host, portalPort, token, fp)
+            var d = NativePlayer.discover(host, portalPort, token, fp, deviceId0, deviceKey0)
             // Auto-réparation : si le pinning échoue (empreinte obsolète, ex. vieux appairage
             // ou PC pas encore à jour), on prouve d'abord qu'on parle bien au serveur DroidWeb
             // via /api/pairinfo, puis on épingle l'empreinte SPKI RÉELLE du certificat présenté.
@@ -114,8 +116,9 @@ fun App() {
                         fp = realSpki
                         prefs.edit().putString("fp", fp).apply()
                         if (fresh.token.isNotBlank()) prefs.edit().putString("token", fresh.token).apply()
+                        if (fresh.deviceId.isNotBlank()) prefs.edit().putString("deviceId", fresh.deviceId).putString("deviceKey", fresh.deviceKey).apply()
                         connMsg.value = "✅ Certificat ré-épinglé automatiquement — nouvel essai…"
-                        d = NativePlayer.discover(host, portalPort, prefs.getString("token", token) ?: token, fp)
+                        d = NativePlayer.discover(host, portalPort, prefs.getString("token", token) ?: token, fp, prefs.getString("deviceId", "") ?: "", prefs.getString("deviceKey", "") ?: "")
                     }
                 } catch (_: Exception) {}
             }
@@ -135,7 +138,9 @@ fun App() {
             }
             if (!d.ok) { connMsg.value = "❌ ${d.error}"; return@launch }
             connMsg.value = "✅ (50 %) Appareil trouvé : ${d.serial} (${d.model}) — ouverture du lecteur natif…"
-            screen = Screen.NativePlayer(host, portalPort, d.streamPort, d.serial, token, fp, qpreset, viaPortal)
+            val deviceId = prefs.getString("deviceId", "") ?: ""
+            val deviceKey = prefs.getString("deviceKey", "") ?: ""
+            screen = Screen.NativePlayer(host, portalPort, d.streamPort, d.serial, token, fp, qpreset, viaPortal, deviceId, deviceKey)
         }
     }
 
@@ -155,6 +160,7 @@ fun App() {
             is Screen.NativePlayer -> NativePlayerScreen(
                 host = s.host, portalPort = s.portalPort, streamPort = s.streamPort,
                 udid = s.udid, token = s.token, fp = s.fp, qpreset = s.qpreset, viaPortal = s.viaPortal,
+                deviceId = s.deviceId, deviceKey = s.deviceKey,
                 onExit = { screen = Screen.Connect }
             )
             is Screen.Bench -> BenchScreen(onBack = { screen = Screen.Connect })
@@ -174,6 +180,8 @@ fun App() {
                                 .putString("token", obj.optString("token", ""))
                                 .putString("fp", if (internet) "" else obj.optString("fp", ""))
                                 .putString("mode", if (internet) "internet" else "lan")
+                                .putString("deviceId", obj.optString("deviceId", ""))
+                                .putString("deviceKey", obj.optString("deviceKey", ""))
                                 .apply()
                         } else {
                             val u = java.net.URL(raw)

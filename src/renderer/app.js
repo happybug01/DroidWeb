@@ -246,6 +246,14 @@ setInterval(() => { if ($('#page-portal').classList.contains('active')) refreshP
 // ---------- Console (connexions en direct) ----------
 async function refreshConsole() {
   try {
+    // Appareils appairés (clés persistantes)
+    try {
+      const paired = await window.droid.portalPaired();
+      $('#paired-list').innerHTML = paired.length
+        ? paired.map(p => `🔑 <b>${p.name}</b> — appairé le ${new Date(p.since).toLocaleString()}${p.lastSeen ? `, vu le ${new Date(p.lastSeen).toLocaleString()}` : ''} <button class="btn ghost mini" data-forget="${p.deviceId}">Oublier</button>`).join('<br>')
+        : 'Aucun appareil appairé — scannez le QR avec un téléphone pour l\'appairer.';
+      $$('#paired-list [data-forget]').forEach(b => b.onclick = async () => { await window.droid.portalPaired(b.dataset.forget); refreshConsole(); });
+    } catch {}
     const cl = await window.droid.portalClients();
     $('#console-active').innerHTML = cl.active.length
       ? cl.active.map(a => `🖥 <b>${a.ip}</b> — ${a.via} — depuis ${new Date(a.since).toLocaleTimeString()}`).join('<br>')

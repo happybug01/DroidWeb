@@ -23,7 +23,22 @@ data class LanServer(
     val token: String,
     val fp: String,
     val streamPort: Int,
+    val deviceId: String = "",
+    val deviceKey: String = "",
 )
+
+/** Auth par appareil appairé : HMAC-SHA256(deviceKey, "droidweb-v1:"+deviceId+":"+ts) en base64url. */
+fun deviceAuthHeaders(deviceId: String, deviceKey: String): Map<String, String> {
+    val ts = System.currentTimeMillis()
+    val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+    mac.init(javax.crypto.spec.SecretKeySpec(deviceKey.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+    val h = mac.doFinal("droidweb-v1:$deviceId:$ts".toByteArray(Charsets.UTF_8))
+    return mapOf(
+        "x-droidweb-device" to deviceId,
+        "x-droidweb-ts" to ts.toString(),
+        "x-droidweb-auth" to android.util.Base64.encodeToString(h, android.util.Base64.NO_WRAP or android.util.Base64.URL_SAFE),
+    )
+}
 
 /**
  * Scan du réseau local (même Wi-Fi) à la recherche d'un ordinateur DroidWeb.
@@ -84,6 +99,8 @@ object LanScan {
             token = pj?.optString("token", "") ?: "",
             fp = pj?.optString("fp", "") ?: "",
             streamPort = pj?.optInt("streamPort", d.optInt("streamPort", 8000)) ?: d.optInt("streamPort", 8000),
+            deviceId = pj?.optString("deviceId", "") ?: "",
+            deviceKey = pj?.optString("deviceKey", "") ?: "",
         )
     }
 
@@ -165,7 +182,9 @@ object LanScan {
                         token = pj.optString("token", "")
                         fp = pj.optString("fp", "")
                     }
-                    out.add(LanServer(h, version, token, fp, streamPort))
+                    val pj2 = getJson(trustAllClient, "https://$h:$portalPort/api/pairinfo")
+                    out.add(LanServer(h, version, token, fp, streamPort,
+                        pj2?.optString("deviceId", "") ?: "", pj2?.optString("deviceKey", "") ?: ""))
                 }
             }
             checks.forEach { it.get() }

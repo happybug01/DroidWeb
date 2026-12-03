@@ -116,7 +116,13 @@ class NativePlayer(
     private val fp: String?,
     private val qpreset: String = "auto",
     private val viaPortal: Boolean = false, // true = mode Internet (tunnel) : le flux passe par wss://host/stream
+    private val deviceId: String = "",
+    private val deviceKey: String = "",
 ) {
+    private fun authHeaders(): Map<String, String> =
+        if (deviceId.isNotBlank() && deviceKey.isNotBlank()) deviceAuthHeaders(deviceId, deviceKey)
+        else mapOf("x-droidweb-token" to token)
+
     enum class ConnState { CONNECTING, CONNECTED, RECONNECTING, ERROR }
     data class UiState(
         val conn: ConnState = ConnState.CONNECTING,
@@ -162,12 +168,15 @@ class NativePlayer(
         }
 
         /** Interroge le portail PC (HTTPS épinglé) : liste des Android + port du flux vidéo. */
-        suspend fun discover(host: String, portalPort: Int, token: String, fp: String?): Discovered {
+        suspend fun discover(host: String, portalPort: Int, token: String, fp: String?, deviceId: String = "", deviceKey: String = ""): Discovered {
             return kotlinx.coroutines.withContext(Dispatchers.IO) {
                 try {
                     val portPart = if (portalPort == 443) "" else ":$portalPort"
                     val url = "https://$host$portPart/api/devices?token=${URLEncoder.encode(token, "UTF-8")}"
-                    val req = Request.Builder().url(url).header("x-droidweb-token", token).build()
+                    val rb = Request.Builder().url(url)
+                    val hdrs = if (deviceId.isNotBlank() && deviceKey.isNotBlank()) deviceAuthHeaders(deviceId, deviceKey) else mapOf("x-droidweb-token" to token)
+                    hdrs.forEach { (k, v) -> rb.header(k, v) }
+                    val req = rb.build()
                     pinnedClient(host, fp).newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@withContext Discovered(false, error = "HTTP ${resp.code} du portail $host:$portalPort (token ? certificat ?)")
                         val obj = JSONObject(resp.body!!.string())
@@ -250,7 +259,9 @@ class NativePlayer(
                 else
                     "wss://$host:$streamPort/?action=proxy-adb&remote=tcp:8886" +
                         "&udid=${URLEncoder.encode(udid, "UTF-8")}&token=${URLEncoder.encode(token, "UTF-8")}"
-                val req = Request.Builder().url(url).header("x-droidweb-token", token).build()
+                val rb = Request.Builder().url(url)
+                authHeaders().forEach { (k, v) -> rb.header(k, v) }
+                val req = rb.build()
                 ui.value = ui.value.copy(conn = if (videoWs == null) ConnState.CONNECTING else ConnState.RECONNECTING,
                     step = if (viaPortal) "Ouverture du flux vidéo via Internet (tunnel)…" else "Ouverture du flux vidéo…", progress = 60)
                 val done = CompletableDeferred<Unit>()
@@ -500,7 +511,9 @@ class NativePlayer(
             try {
                 val pPart = if (portalPort == 443) "" else ":$portalPort"
                 val url = "wss://$host$pPart/audio?token=${URLEncoder.encode(token, "UTF-8")}"
-                val req = Request.Builder().url(url).header("x-droidweb-token", token).build()
+                val rb = Request.Builder().url(url)
+                authHeaders().forEach { (k, v) -> rb.header(k, v) }
+                val req = rb.build()
                 val done = CompletableDeferred<Unit>()
                 client.newWebSocket(req, object : WebSocketListener() {
                     override fun onOpen(ws: WebSocket, response: Response) {
@@ -551,8 +564,9 @@ class NativePlayer(
         try {
             val pPart = if (portalPort == 443) "" else ":$portalPort"
             val url = "wss://$host$pPart/mic?token=${URLEncoder.encode(token, "UTF-8")}"
-            val req = Request.Builder().url(url).header("x-droidweb-token", token).build()
-            micWs = client.newWebSocket(req, object : WebSocketListener() {
+            val rb = Request.Builder().url(url)
+            authHeaders().forEach { (k, v) -> rb.header(k, v) }
+            micWs = client.newWebSocket(rb.build(), object : WebSocketListener() {
                 override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) { micWs = null }
             })
             val minBuf = AudioRecord.getMinBufferSize(48000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)

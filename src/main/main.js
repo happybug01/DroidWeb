@@ -311,12 +311,26 @@ ipcMain.handle('portal:info', async () => {
   const url = `https://${ip || 'localhost'}:${P.portalPort}/?token=${token}`;
   const qrData = await QRCode.toDataURL(url, { margin: 1, width: 260 }).catch(() => null);
   // QR d'appairage complet pour l'app mobile : JSON {url, token, fp}
-  const pairPayload = JSON.stringify({ url, token, fp, v: 1 });
+  // QR d'appairage v2 : inclut une clé persistante (deviceId+deviceKey) reconnue à chaque reconnexion
+  const paths = require('./paths');
+  const st = paths.loadState();
+  let qrDev = st.qrDevice;
+  if (!qrDev || !qrDev.deviceId) {
+    qrDev = paths.issueDevice('QR appairage');
+    paths.saveState({ qrDevice: { deviceId: qrDev.deviceId, key: qrDev.key, name: qrDev.name } });
+  }
+  const pairPayload = JSON.stringify({ url, token, fp, v: 2, deviceId: qrDev.deviceId, deviceKey: qrDev.key });
   const pairQr = await QRCode.toDataURL(pairPayload, { margin: 1, width: 300 }).catch(() => null);
-  return { url, localUrl: `https://localhost:${P.portalPort}/?token=${token}`, port: P.portalPort, ip, qrData, token, fp, pairQr, pairPayload };
+  return { url, localUrl: `https://localhost:${P.portalPort}/?token=${token}`, port: P.portalPort, ip, qrData, token, fp, pairQr, pairPayload, pairedCount: Object.keys(paths.pairedDevices()).length };
 });
 ipcMain.handle('portal:devices', () => webPortal.listDevices());
 ipcMain.handle('portal:clients', () => webPortal.clientsStatus());
+// Appareils appairés (clés persistantes) : liste + révocation
+ipcMain.handle('portal:paired', (ev, forgetId) => {
+  const paths = require('./paths');
+  if (forgetId) paths.forgetDevice(forgetId);
+  return Object.entries(paths.pairedDevices()).map(([id, d]) => ({ deviceId: id, name: d.name, since: d.since, lastSeen: d.lastSeen }));
+});
 ipcMain.handle('portal:open', async () => {
   const ip = emu.lanIP();
   shell.openExternal(`https://${ip || 'localhost'}:${P.portalPort}/?token=${require('./paths').pairToken()}`);
@@ -326,8 +340,15 @@ ipcMain.handle('portal:open', async () => {
 ipcMain.handle('tunnel:start', async (ev, mode) => {
   const tunnel = require('./tunnel');
   const url = await tunnel.start(log, mode || 'auto');
-  // QR « Accès Internet » pour l'app mobile : JSON {url, token, mode:"internet"} — PAS de fp (cert Cloudflare tournant)
-  const pairPayload = JSON.stringify({ url, token: require('./paths').pairToken(), mode: 'internet', v: 1 });
+  // QR « Accès Internet » pour l'app mobile : JSON {url, token, mode:"internet", v:2, deviceId, deviceKey} — PAS de fp (cert Cloudflare tournant)
+  const paths = require('./paths');
+  const st = paths.loadState();
+  let qrDev = st.qrDevice;
+  if (!qrDev || !qrDev.deviceId || !qrDev.key) {
+    qrDev = paths.issueDevice('Appareil Internet');
+    paths.saveState({ qrDevice: { deviceId: qrDev.deviceId, key: qrDev.key, name: qrDev.name } });
+  }
+  const pairPayload = JSON.stringify({ url, token: paths.pairToken(), mode: 'internet', v: 2, deviceId: qrDev.deviceId, deviceKey: qrDev.key });
   const pairQr = await QRCode.toDataURL(pairPayload, { margin: 1, width: 300 }).catch(() => null);
   return { url, pairQr, pairPayload, via: require('./tunnel').status().via };
 });
