@@ -20,6 +20,8 @@ const P = {
   port: 8000,
   portalPort: 8001,
   certs: path.join(ROOT, 'certs'),
+  toolsBin: path.join(ROOT, 'tools-bin'),
+  blePayload: path.join(ROOT, 'ble-payload.json'),
 };
 
 // ---------- Appareils appairés (clé persistante, comme un appairage Bluetooth) ----------

@@ -61,6 +61,7 @@ fun ConnectScreen(
     onConnect: (String) -> Unit,
     onBench: () -> Unit,
     onScanQr: () -> Unit = {},
+    onBleFound: (BleServer) -> Unit = {},
     onConnectNative: () -> Unit = {},
     connMsg: androidx.compose.runtime.MutableState<String> = androidx.compose.runtime.mutableStateOf(""),
 ) {
@@ -166,6 +167,51 @@ fun ConnectScreen(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
                     ) {
                         Text("📷 Scanner le QR code affiché sur l'ordinateur (appairage sécurisé)")
+                    }
+                    var bleScanning by remember { mutableStateOf(false) }
+                    val blePermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+                    ) { result ->
+                        if (result.values.all { it }) {
+                            bleScanning = true
+                            scope.launch {
+                                val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    scanBle(ctx, 15000)
+                                }
+                                bleScanning = false
+                                if (found != null) onBleFound(found)
+                                else connMsg.value = "❌ Aucun Mac DroidWeb détecté en Bluetooth — activez « 🔵 Annoncer ce Mac en Bluetooth » sur l'ordinateur et rapprochez le téléphone."
+                            }
+                        } else {
+                            connMsg.value = "❌ Permission Bluetooth refusée."
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (hasBlePermissions(ctx)) {
+                                bleScanning = true
+                                scope.launch {
+                                    val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        scanBle(ctx, 15000)
+                                    }
+                                    bleScanning = false
+                                    if (found != null) onBleFound(found)
+                                    else connMsg.value = "❌ Aucun Mac DroidWeb détecté en Bluetooth — activez « 🔵 Annoncer ce Mac en Bluetooth » sur l'ordinateur et rapprochez le téléphone."
+                                }
+                            } else {
+                                blePermLauncher.launch(blePermissions())
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        enabled = !bleScanning
+                    ) {
+                        if (bleScanning) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Scan Bluetooth…")
+                        } else {
+                            Text("🔵 Appairer par Bluetooth (à côté du Mac, sans QR)")
+                        }
                     }
                     if (token.isNotBlank()) {
                         Spacer(Modifier.height(6.dp))

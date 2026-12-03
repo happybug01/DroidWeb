@@ -253,6 +253,12 @@ async function refreshConsole() {
         ? paired.map(p => `🔑 <b>${p.name}</b> — appairé le ${new Date(p.since).toLocaleString()}${p.lastSeen ? `, vu le ${new Date(p.lastSeen).toLocaleString()}` : ''} <button class="btn ghost mini" data-forget="${p.deviceId}">Oublier</button>`).join('<br>')
         : 'Aucun appareil appairé — scannez le QR avec un téléphone pour l\'appairer.';
       $$('#paired-list [data-forget]').forEach(b => b.onclick = async () => { await window.droid.portalPaired(b.dataset.forget); refreshConsole(); });
+  const bs = $('#ble-status');
+  const updBle = async () => { const st = await window.droid.bleStatus(); if (bs) bs.textContent = st.ok ? '🟢 Annonce Bluetooth active — détectable depuis l\'app téléphone.' : 'Annonce inactive.'; };
+  updBle();
+  const b1 = $('#ble-start'), b2 = $('#ble-stop');
+  if (b1) b1.onclick = async () => { const r = await window.droid.bleStart(); if (bs) bs.textContent = r.ok ? '🟢 Annonce Bluetooth démarrée.' : '❌ ' + (r.error || 'indisponible'); };
+  if (b2) b2.onclick = async () => { await window.droid.bleStop(); updBle(); };
     } catch {}
     const cl = await window.droid.portalClients();
     $('#console-active').innerHTML = cl.active.length

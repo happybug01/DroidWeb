@@ -3,6 +3,7 @@
 // Mode CLI : DroidWeb --benchmark  (imprime le diagnostic JSON et quitte, sans fenêtre)
 const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
 const path = require('path');
+const os = require('os');
 const fs = require('fs');
 const QRCode = require('qrcode');
 const { P, ensureDirs, loadState, saveState } = require('./paths');
@@ -13,6 +14,7 @@ const emu = require('./emulatorControl');
 const apks = require('./apkManager');
 const updater = require('./updater');
 const webPortal = require('./webPortal');
+const ble = require('./bleAdvertise');
 const audioBridge = require('./audioBridge');
 
 function resolveClientApk() {
@@ -340,6 +342,7 @@ ipcMain.handle('portal:open', async () => {
 ipcMain.handle('tunnel:start', async (ev, mode) => {
   const tunnel = require('./tunnel');
   const url = await tunnel.start(log, mode || 'auto');
+  ble.refresh(blePayloadNow()); // l'annonce BLE indique que le relais Internet est actif
   // QR « Accès Internet » pour l'app mobile : JSON {url, token, mode:"internet", v:2, deviceId, deviceKey} — PAS de fp (cert Cloudflare tournant)
   const paths = require('./paths');
   const st = paths.loadState();
@@ -352,8 +355,20 @@ ipcMain.handle('tunnel:start', async (ev, mode) => {
   const pairQr = await QRCode.toDataURL(pairPayload, { margin: 1, width: 300 }).catch(() => null);
   return { url, pairQr, pairPayload, via: require('./tunnel').status().via };
 });
-ipcMain.handle('tunnel:stop', () => { require('./tunnel').stop(); return require('./tunnel').status(); });
+ipcMain.handle('tunnel:stop', () => { const r = require('./tunnel').stop(); ble.refresh(blePayloadNow()); return r; });
 ipcMain.handle('tunnel:status', () => require('./tunnel').status());
+
+// ---------- Annonce Bluetooth LE (appairage sans QR, macOS) ----------
+function blePayloadNow() {
+  return { ip: emu.lanIP() || '127.0.0.1', port: P.portalPort, name: os.hostname(), internet: require('./tunnel').status().active === true };
+}
+ipcMain.handle('ble:status', () => ble.status());
+ipcMain.handle('ble:start', () => {
+  const r = ble.start(blePayloadNow(), log);
+  if (r.ok) ble.refresh(blePayloadNow());
+  return r;
+});
+ipcMain.handle('ble:stop', () => ble.stop(log));
 
 // ---------- Pont audio (son de l'Android → téléphone/navigateur) ----------
 ipcMain.handle('audio:status', () => audioBridge.status());

@@ -154,7 +154,39 @@ fun App() {
                 onConnectNative = { connectNative() },
                 connMsg = connMsg,
                 onBench = { screen = Screen.Bench },
-                onScanQr = { screen = Screen.QrScan }
+                onScanQr = { screen = Screen.QrScan },
+                onBleFound = { ble ->
+                    // Appairage Bluetooth : le Mac a été détecté en BLE (ip:port) → on récupère
+                    // la clé persistante en HTTPS (TLS + empreinte SPKI réelle) puis on connecte.
+                    scope.launch {
+                        connMsg.value = "🔵 Mac « ${ble.name} » détecté en Bluetooth (${ble.host}:${ble.port}) — appairage sécurisé…"
+                        try {
+                            val prefs = ctx.getSharedPreferences("droidweb", android.content.Context.MODE_PRIVATE)
+                            val pi = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                LanScan.pairInfo(ble.host, ble.port)
+                            }
+                            val spki = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                LanScan.spkiOf(ble.host, ble.port)
+                            }
+                            if (pi != null) {
+                                prefs.edit()
+                                    .putString("server", "${ble.host}:${ble.port}")
+                                    .putString("mode", "lan")
+                                    .putString("token", pi.token)
+                                    .putString("fp", spki ?: pi.fp)
+                                    .putString("deviceId", pi.deviceId)
+                                    .putString("deviceKey", pi.deviceKey)
+                                    .apply()
+                                connMsg.value = "✅ Appairé par Bluetooth avec « ${ble.name} » — connexion…"
+                                connectNative()
+                            } else {
+                                connMsg.value = "❌ Mac détecté en Bluetooth mais portail injoignable (même Wi-Fi requis pour la clé)."
+                            }
+                        } catch (e: Exception) {
+                            connMsg.value = "❌ Appairage Bluetooth échoué : ${e.message}"
+                        }
+                    }
+                }
             )
             is Screen.Player -> PlayerScreen(url = s.url, onExit = { screen = Screen.Connect })
             is Screen.NativePlayer -> NativePlayerScreen(
