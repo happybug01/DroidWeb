@@ -121,9 +121,10 @@
         <div class="row" style="gap:10px;align-items:center;margin-top:8px">
           <button class="btn primary" id="btn-tunnel">🌍 Activer l'accès Internet</button>
           <select id="sel-tunnel-mode" title="Relais Internet utilisé">
-            <option value="auto" selected>Auto (Cloudflare, puis SSH si besoin)</option>
+            <option value="auto" selected>Auto (Cloudflare → SSH → Pinggy)</option>
             <option value="cloudflare">Cloudflare</option>
             <option value="sshrun">SSH (localhost.run)</option>
+            <option value="pinggy">Pinggy (SSH)</option>
           </select>
           <span class="hint" id="tunnel-state">inactif</span>
         </div>

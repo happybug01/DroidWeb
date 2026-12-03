@@ -205,8 +205,9 @@ async function refreshPortal() {
       $('#clients-active').innerHTML = cl.active.length
         ? '🟢 Connectés maintenant :<br>' + cl.active.map(a => `&nbsp;&nbsp;• ${a.ip} — ${a.via} — depuis ${new Date(a.since).toLocaleTimeString()}`).join('<br>')
         : 'Aucun client connecté actuellement.';
+      const icone = { 'en-cours': '🟡', ok: '🟢', err: '❌', deco: '⚫', info: 'ℹ️' };
       $('#clients-log').textContent = cl.log.slice().reverse().map(e =>
-        `${new Date(e.t).toLocaleTimeString()}  ${e.event}  (${e.ip}${e.detail ? ' — ' + e.detail : ''})`
+        `${new Date(e.t).toLocaleTimeString()}  ${icone[e.status] || 'ℹ️'} ${e.event}  (${e.ip}${e.detail ? ' — ' + e.detail : ''}${e.reason ? ' ⚠ ' + e.reason : ''})`
       ).join('\n') || '—';
     } catch {}
     const devs = await window.droid.portalDevices();
@@ -249,8 +250,9 @@ async function refreshConsole() {
     $('#console-active').innerHTML = cl.active.length
       ? cl.active.map(a => `🖥 <b>${a.ip}</b> — ${a.via} — depuis ${new Date(a.since).toLocaleTimeString()}`).join('<br>')
       : 'Aucun client connecté actuellement.';
+    const icone = { 'en-cours': '🟡', ok: '🟢', err: '❌', deco: '⚫', info: 'ℹ️' };
     $('#console-log').textContent = cl.log.slice().reverse().map(e =>
-      `${new Date(e.t).toLocaleTimeString()}  ${e.event}  (${e.ip}${e.detail ? ' — ' + e.detail : ''})`
+      `${new Date(e.t).toLocaleTimeString()}  ${icone[e.status] || 'ℹ️'} ${e.event}  (${e.ip}${e.detail ? ' — ' + e.detail : ''}${e.reason ? ' ⚠ ' + e.reason : ''})`
     ).join('\n') || '—';
   } catch {}
 }

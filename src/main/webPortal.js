@@ -57,11 +57,11 @@ function clientIP(req) {
   return (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '?')
     .toString().replace('::ffff:', '').split(',')[0].trim();
 }
-function logConn(event, req, detail = '') {
+function logConn(event, req, detail = '', status = 'info', reason = '') {
   const ip = clientIP(req);
-  connLog.push({ t: new Date().toISOString(), event, ip, detail });
+  connLog.push({ t: new Date().toISOString(), event, ip, detail, status, reason });
   if (connLog.length > 200) connLog.shift();
-  console.log(`[conn] ${event} depuis ${ip} ${detail}`);
+  console.log(`[conn] [${status}] ${event} depuis ${ip} ${detail}${reason ? ' — ' + reason : ''}`);
 }
 function clientsStatus() {
   return { active: [...activeStreams.values()], log: connLog.slice(-120) };
@@ -445,7 +445,7 @@ async function handle(req, res) {
       return;
     }
     console.log(`[pairinfo] appairage demandé depuis ${ip}`);
-    logConn('🔑 appairage (token+empreinte remis)', req);
+    logConn('🔑 appairage RÉUSSI (token+empreinte remis)', req, '', 'ok');
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ app: 'DroidWeb', version: APP_VERSION, token: pairToken(), fp: certFingerprint(), port: P.portalPort, streamPort: P.port }));
     return;
@@ -453,7 +453,7 @@ async function handle(req, res) {
 
   // Sécurité : token d'appairage requis (affiché en QR dans l'app PC)
   if (!checkToken(req, url)) {
-    logConn('❌ tentative refusée (token invalide)', req, url.pathname);
+    logConn('❌ tentative ÉCHOUÉE', req, url.pathname, 'err', 'token invalide');
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('🔒 Token DroidWeb invalide. Scannez le QR code affiché dans l\'application DroidWeb sur l\'ordinateur.');
     return;
@@ -475,9 +475,10 @@ async function handle(req, res) {
   }
 
   if (url.pathname === '/api/devices') {
-    logConn('🔍 consultation des appareils (tentative de connexion)', req);
+    logConn('🔍 consultation des appareils EN COURS', req, '', 'en-cours');
     try {
       const devices = await listDevices();
+      logConn('🔍 consultation des appareils RÉUSSIE', req, devices.length + ' appareil(s)', 'ok');
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ devices, port: P.port, quality: defaultQuality() }));
     } catch (e) {
@@ -547,10 +548,10 @@ function start() {
         wssStream.handleUpgrade(req, socket, head, (clientWs) => {
           const via = isPrivateIP(clientIP(req)) ? 'LAN/Wi-Fi' : 'Internet (tunnel)';
           activeStreams.set(clientWs, { ip: clientIP(req), since: new Date().toISOString(), via });
-          logConn('🟢 FLUX VIDÉO CONNECTÉ', req, `via ${via}`);
+          logConn('🟡 connexion flux vidéo EN COURS', req, `via ${via}`, 'en-cours');
           clientWs.on('close', () => {
             activeStreams.delete(clientWs);
-            logConn('⚫ flux vidéo fermé (déconnexion)', req, `via ${via}`);
+            logConn('⚫ déconnecté', req, `via ${via}`, 'deco');
           });
           const useTls = fs.existsSync(path.join(P.certs, 'cert.pem'));
           const proto = useTls ? 'wss' : 'ws';
@@ -569,9 +570,13 @@ function start() {
             from.on('close', () => { try { to.close(); } catch {} });
             from.on('error', () => { try { to.close(); } catch {} });
           };
-          up.on('open', () => pipe(up, clientWs));
+          up.on('open', () => {
+            logConn('🟢 connexion flux vidéo RÉUSSIE', req, `via ${via}`, 'ok');
+            pipe(up, clientWs);
+          });
           pipe(clientWs, up);
-          up.on('unexpected-response', () => { try { clientWs.close(); } catch {} });
+          up.on('unexpected-response', (req2, res) => { logConn('❌ connexion flux ÉCHOUÉE', req, `via ${via}`, 'err', 'ws-scrcpy a répondu HTTP ' + (res && res.statusCode)); try { clientWs.close(); } catch {} });
+          up.on('error', (e) => { logConn('❌ connexion flux ÉCHOUÉE', req, `via ${via}`, 'err', String(e.message || e).slice(0, 120)); });
         });
       }
       else socket.destroy();
