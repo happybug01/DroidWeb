@@ -21,6 +21,7 @@
       <button class="nav" data-page="install">⬇️ Installer</button>
       <button class="nav" data-page="emulator">▶️ Émulateur</button>
       <button class="nav" data-page="portal">🌐 Navigateur</button>
+      <button class="nav" data-page="console">🖥 Console</button>
       <button class="nav" data-page="apks">📦 Mes APK</button>
       <button class="nav" data-page="settings">⚙️ Réglages</button>
       <button class="nav" data-page="help">❓ Aide</button>
@@ -297,6 +298,24 @@
         <button class="btn ghost" id="btn-logs-emu">Journal émulateur</button>
         <button class="btn ghost" id="btn-logs-ws">Journal serveur web</button>
         <pre class="log" id="help-log"></pre>
+      </div>
+    </section>
+
+    <!-- Console : connexions + journaux en direct -->
+    <section class="page" id="page-console">
+      <h1>🖥 Console</h1>
+      <p class="lead">Qui essaie de se connecter à cet ordinateur, qui a réussi, qui est connecté maintenant, qui s'est déconnecté — en direct.</p>
+      <div class="card">
+        <h3>🟢 Connectés actuellement</h3>
+        <div id="console-active" class="hint">Aucun client connecté.</div>
+      </div>
+      <div class="card">
+        <h3>📜 Historique des connexions <span class="hint" style="display:inline">(tentatives, succès, déconnexions — rafraîchi automatiquement)</span></h3>
+        <pre class="log" id="console-log" style="max-height:260px">Chargement…</pre>
+      </div>
+      <div class="card">
+        <h3>📋 Journal de l'application</h3>
+        <pre class="log" id="console-applog" style="max-height:220px"></pre>
       </div>
     </section>
   </main>

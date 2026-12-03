@@ -15,6 +15,7 @@ function showPage(name) {
   window.droid.uiPage(name);
   if (name === 'emulator') refreshEmu();
   if (name === 'portal') refreshPortal();
+  if (name === 'console') refreshConsole();
   if (name === 'apks') { refreshApks(); refreshApps(); }
   if (name === 'settings') { refreshSettings(); refreshAudioState(); }
 }
@@ -28,6 +29,7 @@ function appendLog(el, msg) {
 window.droid.onLog(({ msg }) => {
   appendLog($('#install-log'), msg);
   appendLog($('#emu-log'), msg);
+  const c = $('#console-applog'); if (c) appendLog(c, msg);
 });
 window.droid.onProgress(({ pct, msg }) => {
   $('#install-progress-wrap').classList.remove('hidden');
@@ -239,6 +241,20 @@ $('#btn-portal-copy').addEventListener('click', async () => {
 });
 $('#portal-url').addEventListener('click', (e) => { navigator.clipboard.writeText(e.target.textContent); });
 setInterval(() => { if ($('#page-portal').classList.contains('active')) refreshPortal(); }, 5000);
+
+// ---------- Console (connexions en direct) ----------
+async function refreshConsole() {
+  try {
+    const cl = await window.droid.portalClients();
+    $('#console-active').innerHTML = cl.active.length
+      ? cl.active.map(a => `🖥 <b>${a.ip}</b> — ${a.via} — depuis ${new Date(a.since).toLocaleTimeString()}`).join('<br>')
+      : 'Aucun client connecté actuellement.';
+    $('#console-log').textContent = cl.log.slice().reverse().map(e =>
+      `${new Date(e.t).toLocaleTimeString()}  ${e.event}  (${e.ip}${e.detail ? ' — ' + e.detail : ''})`
+    ).join('\n') || '—';
+  } catch {}
+}
+setInterval(() => { if ($('#page-console').classList.contains('active')) refreshConsole(); }, 4000);
 
 // ---------- Tunnel Internet (sélecteur Wi-Fi / Internet dans l'onglet Émulateur) ----------
 async function refreshNetMode() {
