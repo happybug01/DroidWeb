@@ -92,7 +92,7 @@ fun App() {
             if (server.isBlank() || token.isBlank()) { connMsg.value = "❌ Pas appairé : scannez d'abord le QR code affiché sur l'ordinateur."; return@launch }
             val mode = prefs.getString("mode", "lan") ?: "lan"
             val host = server.substringBefore(":")
-            val viaPortal = mode == "internet"
+            val viaPortal = true // stratégie unique : tout passe par le portail (8001 LAN / 443 Internet), jamais le port 8000 directement
             val portalPort = if (viaPortal) 443 else (server.substringAfter(":", "8001").toIntOrNull() ?: 8001)
             var fp = prefs.getString("fp", "") ?: ""
             if (viaPortal) fp = "" // mode Internet : vrai certificat Cloudflare, pas de pinning

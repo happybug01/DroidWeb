@@ -152,7 +152,15 @@ function esc(s) {
 }
 
 function portalPage(host, devices, qrDataUrl, apkAvailable, defQuality, qParam, token) {
-  const wsBase = `https://${host.split(':')[0]}:${P.port}`;
+  // Nouvelle stratégie : le client ne touche PLUS le port 8000. Tout passe par le portail :
+  // - page player ws-scrcpy servie via /ws-scrcpy (proxy interne vers 8000)
+  // - flux vidéo via /stream (proxy WS interne vers 8000)
+  // En LAN : host = IP locale -> on ajoute :8001. Via relais Internet : host = domaine public -> rien.
+  const hostPart = host.split(':')[0];
+  const viaRelay = !isPrivateIP(hostPart);
+  const portPart = viaRelay ? '' : `:${P.portalPort}`;
+  const wsBase = `https://${hostPart}${portPart}/ws-scrcpy`;          // page player (proxy)
+  const streamWsBase = `wss://${hostPart}${portPart}/stream`;          // flux vidéo (proxy WS)
   const selfUrl = `https://${host}/?token=${token}`;
   const defQs = qualityQuery(defQuality);
   const defPreset = ['auto', 'haute', 'latence', 'manuel'].includes(qParam || '') ? qParam : '';
@@ -260,6 +268,7 @@ Si cette page est inaccessible depuis un autre appareil : même Wi-Fi requis, et
 </div>
 <script>
 var WS_BASE = ${JSON.stringify(wsBase)};
+var STREAM_WS = ${JSON.stringify(streamWsBase)};
 var DEF_QS = ${JSON.stringify(defQs)};
 var DEF_PRESET = ${JSON.stringify(defPreset)};
 var TOKEN = ${JSON.stringify(token)};
@@ -289,7 +298,7 @@ function qsFromQ(q){
 }
 function streamHref(serial){
   var q = savedQ();
-  var p = new URLSearchParams({action:'stream', udid:serial, player:pickPlayer(), ws:'wss://'+location.hostname+':${P.port}/?action=goog-device-list&token='+encodeURIComponent(TOKEN), fitToScreen:'1'});
+  var p = new URLSearchParams({action:'stream', udid:serial, player:pickPlayer(), ws:STREAM_WS+'/?action=goog-device-list&token='+encodeURIComponent(TOKEN), fitToScreen:'1'});
   var qs = qsFromQ(q); if (qs) p.set('__dummy',''); // placeholder
   var extra = qs ? '&'+qs : '';
   // ⚠ pas de "/" entre le token et "#!" : sinon le token est lu "TOKEN/" → 403 côté ws-scrcpy
@@ -496,6 +505,25 @@ async function handle(req, res) {
   if (url.pathname === '/api/audio') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ ...audioBridge.status(), portalPort: P.portalPort }));
+    return;
+  }
+
+  // Proxy des assets du player ws-scrcpy (port 8000, interne) servis via le portail :
+  // /ws-scrcpy/... -> https://127.0.0.1:8000/... (query conservée, donc le token passe)
+  if (url.pathname.startsWith('/ws-scrcpy/')) {
+    const target = '/' + url.pathname.slice('/ws-scrcpy/'.length) + (url.search || '');
+    try {
+      const upReq = https.request({
+        host: '127.0.0.1', port: P.port, path: target, method: req.method,
+        headers: { ...req.headers, host: `127.0.0.1:${P.port}` },
+        agent: new https.Agent({ rejectUnauthorized: false }),
+      }, (upRes) => {
+        res.writeHead(upRes.statusCode || 502, upRes.headers);
+        upRes.pipe(res);
+      });
+      upReq.on('error', (e) => { try { res.writeHead(502); res.end(String(e)); } catch {} });
+      req.pipe(upReq);
+    } catch (e) { try { res.writeHead(502); res.end(String(e)); } catch {} }
     return;
   }
 

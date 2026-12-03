@@ -121,8 +121,8 @@ fun ConnectScreen(
                     OutlinedTextField(
                         value = server,
                         onValueChange = { server = it; prefs.edit().putString("server", it).apply() },
-                        label = { Text("Adresse du serveur (IP:port)") },
-                        placeholder = { Text("ex. 192.168.1.20:8000") },
+                        label = { Text("Serveur (IP:8001 en Wi-Fi, ou domaine Internet)") },
+                        placeholder = { Text("ex. 192.168.1.60:8001 (Wi-Fi) ou xxx.trycloudflare.com (Internet)") },
                         singleLine = false,
                         maxLines = 3,
                         modifier = Modifier.fillMaxWidth(),
@@ -134,33 +134,30 @@ fun ConnectScreen(
                             val s = server.trim().removePrefix("http://").removePrefix("https://").removeSuffix("/")
                             if (s.isNotBlank()) {
                                 prefs.edit().putString("server", s).putString("token", token).putString("qpreset", qpreset).apply()
-                                // Appairé (token présent) → lecteur NATIF embarqué (vidéo H.264 décodée dans l'app)
-                                if (token.isNotBlank()) onConnectNative()
-                                else {
-                                    // Pas de token → secours : portail web dans la WebView intégrée
-                                    val portal = if (s.endsWith(":$PORT")) s.replace(":$PORT", ":$PORTAL_PORT") else s
-                                    val t = if (token.isNotBlank()) "&token=$token" else ""
-                                    onConnect("https://$portal/?q=$qpreset$t")
-                                }
+                                // STRATÉGIE PRINCIPALE : portail web dans la WebView intégrée (marche en Wi-Fi ET en Internet,
+                                // tout passe par le portail : page player + flux /stream). Le natif reste en option ci-dessous.
+                                val portal = if (s.endsWith(":$PORT")) s.replace(":$PORT", ":$PORTAL_PORT") else s
+                                val t = if (token.isNotBlank()) "&token=$token" else ""
+                                onConnect("https://$portal/?q=$qpreset$t")
                             }
                         },
                         modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
                         enabled = server.isNotBlank()
                     ) {
-                        Icon(Icons.Default.QrCode, null)
+                        Icon(Icons.Default.Wifi, null)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (token.isNotBlank()) "▶ LANCER L'ANDROID (natif)" else "SE CONNECTER", fontWeight = FontWeight.Bold)
+                        Text("▶ LANCER L'ANDROID", fontWeight = FontWeight.Bold)
                     }
                     if (token.isNotBlank()) {
                         OutlinedButton(
                             onClick = {
                                 val s = server.trim().removePrefix("http://").removePrefix("https://").removeSuffix("/")
-                                val portal = if (s.endsWith(":$PORT")) s.replace(":$PORT", ":$PORTAL_PORT") else s
-                                onConnect("https://$portal/?q=$qpreset&token=$token")
+                                prefs.edit().putString("server", s).putString("token", token).putString("qpreset", qpreset).apply()
+                                onConnectNative()
                             },
                             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
                         ) {
-                            Text("🌐 Ouvrir dans le navigateur intégré (secours)", fontSize = 12.sp)
+                            Text("⚡ Lecteur natif embarqué (avancé)", fontSize = 12.sp)
                         }
                     }
                     Spacer(Modifier.height(10.dp))
@@ -272,7 +269,7 @@ fun ConnectScreen(
                                         .fillMaxWidth()
                                         .clickable {
                                             // Appairage complet (token + empreinte SPKI réelle) → lecteur natif direct
-                                            val srv = "${s.host}:${s.streamPort}"
+                                            val srv = "${s.host}:$PORTAL_PORT"
                                             server = srv
                                             token = s.token
                                             scope.launch {
