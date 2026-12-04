@@ -156,6 +156,36 @@ function tailLog(file, n = 6) {
   } catch { return ''; }
 }
 
+
+// Garantit que le serveur scrcpy tourne sur l'émulateur (port 8886). Sans lui, ws-scrcpy
+// renvoie « scrcpy_initial » en boucle mais n'envoie JAMAIS de vidéo → écran noir côté téléphone
+// alors que la console dit « flux OK ».
+async function ensureScrcpyServer(log = () => {}) {
+  const serial = 'emulator-5554';
+  try {
+    const pidOut = await adb(['-s', serial, 'shell', 'cat /data/local/tmp/ws_scrcpy.pid 2>/dev/null']).catch(() => '');
+    const pid = parseInt(String(pidOut).trim(), 10);
+    if (pid && !isNaN(pid)) {
+      const alive = await adb(['-s', serial, 'shell', `ps -p ${pid} -o comm= 2>/dev/null`]).catch(() => '');
+      if (String(alive).includes('app_process')) { log('✔ Serveur scrcpy déjà actif (pid ' + pid + ', port 8886).'); return true; }
+    }
+    const jar = [path.join(P.ws, 'vendor/Genymobile/scrcpy/scrcpy-server.jar'),
+                 path.join(P.ws, 'dist/vendor/Genymobile/scrcpy/scrcpy-server.jar')].find((j) => fs.existsSync(j));
+    if (!jar) { log('⚠ scrcpy-server.jar introuvable dans ' + P.ws); return false; }
+    log('🔧 Démarrage du serveur scrcpy sur l\'Android (port 8886)…');
+    await adb(['-s', serial, 'push', jar, '/data/local/tmp/scrcpy-server.jar']);
+    await adb(['-s', serial, 'shell', 'rm -f /data/local/tmp/ws_scrcpy.pid']);
+    await adb(['-s', serial, 'shell', 'CLASSPATH=/data/local/tmp/scrcpy-server.jar nohup app_process / com.genymobile.scrcpy.Server 1.19-ws8 web ERROR 8886 false >/data/local/tmp/scrcpy-out.log 2>&1 &']);
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const p2 = await adb(['-s', serial, 'shell', 'cat /data/local/tmp/ws_scrcpy.pid 2>/dev/null']).catch(() => '');
+      if (String(p2).trim()) { log('✔ Serveur scrcpy démarré (pid ' + String(p2).trim() + ', port 8886) — le flux vidéo peut passer.'); return true; }
+    }
+    log('⚠ Serveur scrcpy non détecté après 10 s — détail dans /data/local/tmp/scrcpy-out.log sur l\'appareil.');
+    return false;
+  } catch (e) { log('⚠ ensureScrcpyServer: ' + e.message); return false; }
+}
+
 async function startEmulator(log = () => {}) {
   ensureDirs();
   const st = loadState();
@@ -201,6 +231,7 @@ async function startEmulator(log = () => {}) {
     throw new Error(`Android n'a pas démarré (process qemu ${child.exitCode === null ? 'bloqué, machine probablement saturée en RAM — réduisez hw.ramSize ou fermez des apps' : 'mort, code ' + child.exitCode}). Dernières lignes du log :\n${tail}\nLog complet : ~/DroidWeb/logs/emulator.err.log`);
   }
   log('✔ Android est démarré.');
+  await ensureScrcpyServer(log); // serveur scrcpy (flux vidéo) indispensable
 
   // Installe les APK déposés en attente
   try {
@@ -247,7 +278,7 @@ function writeWsScrcpyHttpsConfig() {
 
 async function startServer(log = () => {}) {
   const portOpen = (await status()).serverRunning;
-  if (portOpen) { log('ℹ Le serveur web tourne déjà.'); return true; }
+  if (portOpen) { log('ℹ Le serveur web tourne déjà.'); await ensureScrcpyServer(log); return true; }
   if (!fs.existsSync(P.ws)) throw new Error('ws-scrcpy non installé : lancez l\'installation.');
   log('🌐 Démarrage de l\'interface web (HTTPS, port ' + P.port + ') ...');
   const httpsCfg = writeWsScrcpyHttpsConfig();
@@ -265,7 +296,7 @@ async function startServer(log = () => {}) {
   try { fs.writeFileSync(path.join(P.root, 'ws.pid'), String(child.pid)); } catch {}
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 3000));
-    if ((await status()).serverRunning) { log('✔ Interface web prête.'); return true; }
+    if ((await status()).serverRunning) { log('✔ Interface web prête.'); await ensureScrcpyServer(log); return true; }
   }
   throw new Error('L\'interface web ne répond pas sur le port ' + P.port + ' (voir ~/DroidWeb/logs/ws.err.log)');
 }
@@ -343,4 +374,4 @@ async function openWelcome(log = () => {}) {
   return { url, localUrl: `http://localhost:${P.port}`, ip };
 }
 
-module.exports = { status, startEmulator, startServer, stopAll, openWelcome, lanIP, adb, listAvds, selectedAvd };
+module.exports = { status, startEmulator, startServer, stopAll, openWelcome, lanIP, adb, listAvds, selectedAvd, ensureScrcpyServer };
