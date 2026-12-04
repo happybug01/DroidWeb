@@ -134,6 +134,7 @@ class NativePlayer(
         val step: String = "Connexion au serveur…",
         val progress: Int = 5,
         val noVideo: Boolean = false,
+        val dbg: String = "",
     )
     val ui = MutableStateFlow(UiState())
 
@@ -222,7 +223,7 @@ class NativePlayer(
     var onFirstFrame: (() -> Unit)? = null
     private var firstFrame = false
 
-    fun attachSurface(s: Surface) { surface = s }
+    fun attachSurface(s: Surface) { surface = s; maybeConfigure() }
 
     fun start() {
         if (running) return
@@ -420,8 +421,8 @@ class NativePlayer(
     private fun handleNal(nal: ByteArray) {
         if (nal.isEmpty()) return
         when (nal[0].toInt() and 0x1f) {
-            7 -> { sps = nal; maybeConfigure() }
-            8 -> { pps = nal; maybeConfigure() }
+            7 -> { sps = nal; dbg(); maybeConfigure() }
+            8 -> { pps = nal; dbg(); maybeConfigure() }
             else -> feedDecoder(nal)
         }
     }
@@ -439,7 +440,8 @@ class NativePlayer(
         val p = pps ?: return
         if (configured) return
         val surf = surface ?: return
-        val size = parseSpsSize(s) ?: return
+        val size = parseSpsSize(s)
+        if (size == null) { decErr = "SPS illisible"; dbg(); return }
         videoW = size.first; videoH = size.second
         ui.value = ui.value.copy(videoW = videoW, videoH = videoH)
         try {
@@ -459,12 +461,22 @@ class NativePlayer(
     }
 
     private var ptsBase = -1L
+    private var nalCount = 0
+    private var framesIn = 0
+    private var framesOut = 0
+    private var decErr = ""
+    private fun dbg() {
+        ui.value = ui.value.copy(dbg = "NAL:$nalCount SPS:${if (sps != null) "✓" else "✗"} PPS:${if (pps != null) "✓" else "✗"} in:$framesIn out:$framesOut ${decErr}")
+    }
     private fun feedDecoder(nal: ByteArray) {
         val dec = decoder ?: return
         if (!configured) return
+        nalCount++
         try {
-            val idx = dec.dequeueInputBuffer(0)
+            var idx = dec.dequeueInputBuffer(10000)
+            if (idx < 0) idx = dec.dequeueInputBuffer(10000)
             if (idx >= 0) {
+                framesIn++
                 val buf = dec.getInputBuffer(idx) ?: return
                 val avcc = avcc(nal)
                 val n = avcc.remaining()
@@ -476,7 +488,8 @@ class NativePlayer(
                     dec.queueInputBuffer(idx, 0, 0, 0, 0)
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) { decErr = e.javaClass.simpleName; }
+        dbg()
     }
 
     private fun decodeLoop(dec: MediaCodec) {
@@ -492,6 +505,7 @@ class NativePlayer(
                         ui.value = ui.value.copy(videoW = videoW, videoH = videoH)
                     }
                     out >= 0 -> {
+                        framesOut++
                         if (!firstFrame) {
                             firstFrame = true
                             ui.value = ui.value.copy(noVideo = false, step = "✅ Android connecté — image reçue", progress = 100)
@@ -500,7 +514,7 @@ class NativePlayer(
                         dec.releaseOutputBuffer(out, true)
                     }
                 }
-            } catch (_: Exception) { return }
+            } catch (e: Exception) { decErr = e.javaClass.simpleName; dbg(); return }
         }
     }
 

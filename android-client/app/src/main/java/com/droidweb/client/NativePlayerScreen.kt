@@ -200,6 +200,7 @@ fun NativePlayerScreen(
                         modifier = Modifier.fillMaxWidth(0.7f)
                     )
                     Text("${ui.progress} %", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                    if (ui.dbg.isNotBlank()) Text(ui.dbg, fontSize = 10.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f))
                     if (ui.noVideo) {
                         Spacer(Modifier.size(8.dp))
                         Text(
