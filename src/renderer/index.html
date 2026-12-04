@@ -136,6 +136,16 @@
           <img id="tunnel-qr" alt="QR accès Internet" style="width:220px;height:220px;background:#fff;padding:8px;border-radius:12px">
         </div>
       </div>
+      <div class="card" id="pair-card">
+        <h3>🔑 Appareils appairés & appairer un nouvel appareil</h3>
+        <p class="hint">Les téléphones appairés (clé persistante) sont reconnus automatiquement. Touchez un appareil pour le sélectionner.</p>
+        <div id="emu-paired" class="hint">Chargement…</div>
+        <div class="row-btns" style="margin-top:10px">
+          <button class="btn primary" id="emu-ble-btn">🔵 Appairer par Bluetooth</button>
+          <button class="btn ghost" id="emu-wifi-btn">📶 Appairer par Wi-Fi (QR)</button>
+        </div>
+        <div id="emu-ble-state" class="hint" style="margin-top:6px">Annonce Bluetooth inactive.</div>
+      </div>
       <div class="card">
         <h3>📱 Appareil installé à lancer</h3>
         <select id="sel-avd" style="min-width:280px"></select>

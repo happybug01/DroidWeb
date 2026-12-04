@@ -13,7 +13,7 @@ function showPage(name) {
   $$('.nav').forEach((x) => x.classList.toggle('active', x.dataset.page === name));
   $$('.page').forEach((x) => x.classList.toggle('active', x.id === 'page-' + name));
   window.droid.uiPage(name);
-  if (name === 'emulator') refreshEmu();
+  if (name === 'emulator') { refreshEmu(); initEmuPair(); }
   if (name === 'portal') { refreshPortal(); initBle(); }
   if (name === 'console') refreshConsole();
   if (name === 'apks') { refreshApks(); refreshApps(); }
@@ -115,6 +115,33 @@ $('#btn-install').addEventListener('click', async () => {
 });
 
 // ---------- Émulateur ----------
+
+// ---------- Onglet Émulateur : appareils appairés + appairage BLE/Wi-Fi ----------
+let emuPairedSel = localStorage.getItem('droidweb.emuPairedSel') || '';
+async function refreshEmuPaired() {
+  const box = $('#emu-paired'); if (!box) return;
+  let list = [];
+  try { list = await window.droid.portalPaired(); } catch {}
+  if (!list.length) { box.innerHTML = 'Aucun appareil appairé — appairez un téléphone par Bluetooth ou Wi-Fi ci-dessous.'; return; }
+  box.innerHTML = list.map(p => {
+    const sel = p.deviceId === emuPairedSel ? 'background:rgba(16,185,129,.18);border-color:#10b981' : '';
+    return `<div class="hint" data-pid="${p.deviceId}" style="cursor:pointer;border:1px solid var(--line,#2a3350);border-radius:10px;padding:8px 10px;margin:4px 0;${sel}">
+      🔑 <b>${p.name}</b> — appairé le ${new Date(p.since).toLocaleString()}${p.lastSeen ? `, vu le ${new Date(p.lastSeen).toLocaleString()}` : ''}${p.deviceId === emuPairedSel ? ' — <b>✅ sélectionné</b>' : ''}
+    </div>`;
+  }).join('');
+  box.querySelectorAll('[data-pid]').forEach(el => el.onclick = () => {
+    emuPairedSel = el.dataset.pid; localStorage.setItem('droidweb.emuPairedSel', emuPairedSel); refreshEmuPaired();
+  });
+}
+async function initEmuPair() {
+  const bb = $('#emu-ble-btn'), bw = $('#emu-wifi-btn'), bs = $('#emu-ble-state');
+  if (!bb) return;
+  const upd = async () => { const st = await window.droid.bleStatus(); if (bs) bs.textContent = st.ok ? '🟢 Annonce Bluetooth active — détectez ce Mac depuis l\'app téléphone (🔵 Appairer par Bluetooth).' : 'Annonce Bluetooth inactive.'; if (bb) bb.textContent = st.ok ? '⏹ Arrêter l\'annonce Bluetooth' : '🔵 Appairer par Bluetooth'; };
+  upd();
+  bb.onclick = async () => { const st = await window.droid.bleStatus(); if (st.ok) { await window.droid.bleStop(); } else { await window.droid.bleStart(); } upd(); };
+  bw.onclick = async () => { try { const info = await window.droid.openWelcome(); $('#server-url').textContent = info.url; $('#qr-img').src = info.qrData; $('#qr-card').classList.remove('hidden'); $('#qr-card').scrollIntoView({ behavior: 'smooth' }); } catch (e) {} };
+}
+
 async function refreshEmu() {
   refreshNetMode();
   const s = await window.droid.emuStatus();
@@ -140,6 +167,7 @@ async function refreshEmu() {
     sel.onchange = () => window.droid.avdsSelect(sel.value);
   } else { sel.innerHTML = '<option value="">aucun appareil installé</option>'; }
   $('#qr-card').classList.toggle('hidden', !s.serverRunning);
+  refreshEmuPaired();
 }
 $('#btn-start').addEventListener('click', async () => {
   $('#btn-start').disabled = true;
@@ -538,6 +566,7 @@ runBench();
 refreshEmu();
 refreshPortal();
 initBle();
+initEmuPair();
 checkUpdate(true);
 (async () => { // restaure la dernière page ouverte (persistance)
   try {
