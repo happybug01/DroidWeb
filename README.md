@@ -14,12 +14,10 @@ DroidWeb installe l'émulateur Android officiel de Google (le vrai système Andr
 └────────────────────────────┘                          └──────────────────────────┘
 ```
 
-## 📖 Problèmes connus, causes et solutions
+## 📖 Documentation interne (archives, non publiées ici)
 
-Un document long et à jour explique l'architecture réseau, **tous les problèmes rencontrés et corrigés** (avec la cause racine de chacun), le problème ouvert en cours (connexion téléphone) et comment le diagnostiquer, la sécurité, et comment builder/publier :
-
-👉 **[PROBLÈMES.md](PROBLÈMES.md)**
-👉 **[SOLUTIONS.md](SOLUTIONS.md)** — quoi faire étape par étape pour chaque problème (mise à jour, boot lent, certificat, Wi-Fi, Internet, pare-feu, console de diagnostic).
+Les notes de debug détaillées (problèmes rencontrés, causes racines, solutions) vivent **uniquement sur Google Drive** (pas dans ce dépôt public) :
+👉 https://drive.google.com/drive/folders/1VvaOL6Kl1XHosvNI3Xj1xLOXjRs0xZGw — voir `README-PROJET.md`.
 
 
 ## ⬇️ Télécharger (toujours la dernière version)
@@ -60,10 +58,36 @@ APK client (depuis `android-client/`) : `gradle :app:assembleRelease` → `app/b
 
 ## 🚀 Publier une nouvelle version
 
+**Version actuelle : v1.11.9** (voir [releases](https://github.com/happybug01/DroidWeb/releases)).
+
 ```bash
-./scripts/publish-release.sh v1.4.2   # crée la release + upload les 10 binaires
-# → https://github.com/happybug01/DroidWeb/releases/tag/v1.4.2
+# Mode complet (toutes plateformes) :
+./scripts/publish-release.sh v1.11.10
+# Mode partiel (ex. uniquement macOS Apple Silicon + APK Android ; les autres
+# plateformes sont automatiquement recopiées depuis la release précédente) :
+./scripts/publish-release.sh v1.11.10 mac-arm64,apk
+# → https://github.com/happybug01/DroidWeb/releases/tag/v1.11.10
 ```
+
+### 🤖 Une IA (agent cloud) peut publier directement
+
+Le token GitHub n'est **jamais** dans le dépôt : il est lu depuis `~/.droidweb_gh_token` (chmod 600, scope `repo`). Une IA ayant accès à la machine lance donc directement, sans rien demander :
+
+```bash
+cd /Users/vicmac/DroidWeb
+# 1) bump : package.json (version) + android-client/app/build.gradle (versionCode, versionName)
+# 2) build SÉQUENTIEL (jamais gradle + electron-builder en même temps) :
+cd android-client && JAVA_HOME=../tools/jdk ../tools/gradle/bin/gradle :app:assembleRelease
+cp app/build/outputs/apk/release/app-release.apk ../assets/client/DroidWeb-Client.apk
+cd .. && PATH=tools/node/bin:tools/pybin:$PATH CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac --publish never
+# (x64 ensuite si besoin : npx electron-builder --mac --win --linux --x64 --publish never)
+# 3) publication (token lu automatiquement depuis ~/.droidweb_gh_token) :
+./scripts/publish-release.sh v1.11.10 mac-arm64,apk    # partiel
+./scripts/publish-release.sh v1.11.10                 # complet
+# 4) push des sources : git -C /tmp/droidweb-src add -A && git -C /tmp/droidweb-src commit -m '...' && git -C /tmp/droidweb-src push
+```
+
+⚠️ Ne JAMAIS publier : `~/.droidweb_gh_token`, `state.json`, `assets/certs/key.pem`, `droidweb.keystore`, `local.properties`.
 
 ## 🧪 Test rapide sans interface
 
