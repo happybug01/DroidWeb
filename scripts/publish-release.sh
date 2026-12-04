@@ -123,6 +123,10 @@ upload_asset() { # upload_asset <fichier> <nom>
     "$UP/releases/$ID/assets?name=$enc")
   CODE=$(echo "$RESP" | tail -1)
   if [ "$CODE" != "201" ]; then
+    if [ "$CODE" = "422" ] && echo "$RESP" | grep -q "already_exists"; then
+      echo "  = ${name} déjà présent, ignoré"
+      return 0
+    fi
     echo "  ✘ ${name} a échoué (HTTP $CODE) : $(echo "$RESP" | head -1 | head -c 200)" >&2
     exit 1
   fi
