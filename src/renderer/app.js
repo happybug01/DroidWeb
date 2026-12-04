@@ -136,7 +136,15 @@ async function refreshEmuPaired() {
 async function initEmuPair() {
   const bb = $('#emu-ble-btn'), bw = $('#emu-wifi-btn'), bs = $('#emu-ble-state');
   if (!bb) return;
-  const upd = async () => { const st = await window.droid.bleStatus(); if (bs) bs.textContent = st.ok ? '🟢 Annonce Bluetooth active — détectez ce Mac depuis l\'app téléphone (🔵 Appairer par Bluetooth).' : 'Annonce Bluetooth inactive.'; if (bb) bb.textContent = st.ok ? '⏹ Arrêter l\'annonce Bluetooth' : '🔵 Appairer par Bluetooth'; };
+  const upd = async () => {
+    const st = await window.droid.bleStatus();
+    if (bs) {
+      if (st.ok) bs.textContent = '🟢 Annonce Bluetooth active — détectez ce Mac depuis l\'app téléphone (🔵 Appairer par Bluetooth).';
+      else if (st.error) bs.textContent = '⚠ Annonce inactive — ' + st.error + (st.error.includes('4') || st.error.includes('unauthorized') ? ' Autorisez Bluetooth pour DroidWebBLE dans Réglages macOS → Confidentialité et sécurité → Bluetooth.' : '');
+      else bs.textContent = 'Annonce Bluetooth inactive.';
+    }
+    if (bb) bb.textContent = st.ok ? '⏹ Arrêter l\'annonce Bluetooth' : '🔵 Appairer par Bluetooth';
+  };
   upd();
   bb.onclick = async () => { const st = await window.droid.bleStatus(); if (st.ok) { await window.droid.bleStop(); } else { await window.droid.bleStart(); } upd(); };
   bw.onclick = async () => { try { const info = await window.droid.openWelcome(); $('#server-url').textContent = info.url; $('#qr-img').src = info.qrData; $('#qr-card').classList.remove('hidden'); $('#qr-card').scrollIntoView({ behavior: 'smooth' }); } catch (e) {} };
@@ -278,13 +286,19 @@ let bleWired = false;
 async function initBle() {
   if (bleWired) return; bleWired = true;
   const bs = $('#ble-status');
-  const updBle = async () => { const st = await window.droid.bleStatus(); if (bs) bs.textContent = st.ok ? '🟢 Annonce Bluetooth active — détectable depuis l\'app téléphone.' : 'Annonce inactive.'; };
+  const updBle = async () => {
+    const st = await window.droid.bleStatus();
+    if (!bs) return;
+    if (st.ok) bs.textContent = '🟢 Annonce Bluetooth active — détectable depuis l\'app téléphone.';
+    else if (st.error) bs.textContent = '⚠ Annonce Bluetooth inactive — ' + st.error + (st.error.includes('4') || st.error.includes('unauthorized') ? ' Autorisez Bluetooth pour DroidWebBLE dans Réglages macOS → Confidentialité et sécurité → Bluetooth.' : '');
+    else bs.textContent = 'Annonce inactive.';
+  };
   updBle();
   const g1 = $('#btn-goto-portal-ble'), g2 = $('#btn-goto-portal-ble2');
   if (g1) g1.onclick = () => showPage('portal');
   if (g2) g2.onclick = () => showPage('portal');
   const b1 = $('#ble-start'), b2 = $('#ble-stop');
-  if (b1) b1.onclick = async () => { const r = await window.droid.bleStart(); if (bs) bs.textContent = r.ok ? '🟢 Annonce Bluetooth démarrée.' : '❌ ' + (r.error || 'indisponible'); };
+  if (b1) b1.onclick = async () => { const r = await window.droid.bleStart(); if (bs) bs.textContent = r.ok ? '🟢 Annonce Bluetooth démarrée.' : '❌ ' + (r.error || 'indisponible — lancez l\'app, cliquez, puis acceptez la demande macOS « Autoriser Bluetooth » si elle apparaît.'); };
   if (b2) b2.onclick = async () => { await window.droid.bleStop(); updBle(); };
 }
 

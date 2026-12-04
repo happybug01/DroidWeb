@@ -15,9 +15,8 @@ final class ScanDelegate: NSObject, CBCentralManagerDelegate {
         }
     }
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String : Any], rssi RSSI: NSNumber) {
-        let sd = advertisementData[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data]
-        let data = sd?[serviceUUID]
-        FileHandle.standardError.write(Data("[ble-scan] VU \(peripheral.identifier) rssi=\(RSSI) data=\(data?.map { String(format: "%02x", $0) }.joined(separator: " ") ?? "nil")\n".utf8))
+        let md = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
+        FileHandle.standardError.write(Data("[ble-scan] VU \(peripheral.identifier) rssi=\(RSSI) mfg=\(md?.map { String(format: "%02x", $0) }.joined(separator: " ") ?? "nil")\n".utf8))
     }
 }
 let d = ScanDelegate(); d.start()

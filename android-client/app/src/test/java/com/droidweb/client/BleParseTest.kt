@@ -31,6 +31,13 @@ class BleParseTest {
         val bad = pkt.copyOf(); bad[2] = 0x09
         assertNull(parseBleServiceData(bad))
     }
+    @Test fun stripCompanyId() {
+        // paquet manufacturer data complet : company 0xFFFF + payload
+        val mfg = byteArrayOf(0xFF.toByte(), 0xFF.toByte()) + pkt
+        val b = parseBleServiceData(mfg.copyOfRange(2, mfg.size), -60)
+        assertEquals("192.168.1.60", b!!.host)
+        assertEquals(8001, b.port)
+    }
     @Test fun sansNom() {
         val b = parseBleServiceData(pkt.copyOfRange(0, 10))
         assertEquals("DroidWeb", b!!.name)

@@ -11,6 +11,7 @@ const os = require('os');
 const { P } = require('./paths');
 
 let child = null;
+let lastError = '';
 
 function srcApp() {
   const asar = path.join(process.resourcesPath || '', 'app.asar', 'assets', 'tools', 'DroidWebBLE.app');
@@ -24,6 +25,19 @@ function exePath() {
   return path.join(P.toolsBin, 'DroidWebBLE.app', 'Contents', 'MacOS', 'ble-advertise');
 }
 
+// Copie récursive compatible asar (readFileSync/writeFileSync lisent l'asar, cpSync non).
+function copyRecursive(src, dst) {
+  const st = fs.statSync(src);
+  if (st.isDirectory()) {
+    fs.mkdirSync(dst, { recursive: true });
+    for (const e of fs.readdirSync(src)) copyRecursive(path.join(src, e), path.join(dst, e));
+  } else {
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.writeFileSync(dst, fs.readFileSync(src));
+    try { fs.chmodSync(dst, st.mode | 0o755); } catch (_) {}
+  }
+}
+
 // Copie le mini-app vers le chemin fixe si absent. Retourne le chemin de l'exécutable ou null.
 function ensureInstalled() {
   if (os.platform() !== 'darwin') return null;
@@ -32,7 +46,7 @@ function ensureInstalled() {
   const exe = exePath();
   if (!fs.existsSync(exe)) {
     fs.mkdirSync(P.toolsBin, { recursive: true });
-    fs.cpSync(src, path.join(P.toolsBin, 'DroidWebBLE.app'), { recursive: true });
+    copyRecursive(src, path.join(P.toolsBin, 'DroidWebBLE.app'));
     try { fs.chmodSync(exe, 0o755); } catch (_) {}
   }
   return exe;
@@ -46,7 +60,7 @@ function writePayload(o) {
 }
 
 function status() {
-  return { ok: !!child && !child.killed, platform: os.platform(), payload: P.blePayload };
+  return { ok: !!child && !child.killed, platform: os.platform(), payload: P.blePayload, error: lastError || undefined };
 }
 
 function start(opts, log) {
@@ -54,10 +68,21 @@ function start(opts, log) {
   const exe = ensureInstalled();
   if (!exe) return { ok: false, error: 'Bluetooth non disponible sur cette plateforme (macOS uniquement).' };
   try { writePayload(opts || {}); } catch (_) {}
-  child = spawn(exe, [P.blePayload], { stdio: ['ignore', 'pipe', 'pipe'] });
+  lastError = '';
+  try {
+    child = spawn(exe, [P.blePayload], { stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (e) {
+    lastError = String(e.message || e);
+    child = null;
+    return { ok: false, error: 'lancement impossible : ' + lastError };
+  }
   child.stdout.on('data', (d) => log && log('🔵 BLE ' + String(d).trim()));
-  child.stderr.on('data', (d) => log && log('🔵 BLE ' + String(d).trim()));
-  child.on('exit', (code) => { child = null; log && log(`🔵 Annonce Bluetooth arrêtée (code ${code})`); });
+  child.stderr.on('data', (d) => {
+    const t = String(d).trim();
+    if (t) { lastError = t; log && log('🔵 BLE ' + t); }
+  });
+  child.on('error', (e) => { lastError = String(e.message || e); child = null; });
+  child.on('exit', (code) => { child = null; if (code) lastError = 'process BLE terminé (code ' + code + ')'; log && log(`🔵 Annonce Bluetooth arrêtée (code ${code})`); });
   log && log('🔵 Annonce Bluetooth démarrée — ouvrez « Appairer par Bluetooth » sur le téléphone à côté du Mac.');
   return { ok: true, ...status() };
 }

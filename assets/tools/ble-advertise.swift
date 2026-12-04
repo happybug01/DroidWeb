@@ -35,10 +35,13 @@ func buildAdvData() -> [String: Any] {
     data.append(UInt8((port >> 8) & 0xFF)); data.append(UInt8(port & 0xFF))
     data.append(internet)
     data.append(Data(name.utf8.prefix(max(0, 24 - 10))))
-    FileHandle.standardError.write(Data("[ble-advertise] paquet serviceData = \(data.map { String(format: "%02x", $0) }.joined(separator: " ")) (\(data.count) octets)\n".utf8))
+    // manufacturer data : company ID 0xFFFF (test) + payload (plus fiable que ServiceData, bug de pontage CBUUID)
+    var md = Data([0xFF, 0xFF])
+    md.append(data)
+    FileHandle.standardError.write(Data("[ble-advertise] paquet manufacturerData = \(md.map { String(format: "%02x", $0) }.joined(separator: " ")) (\(md.count) octets)\n".utf8))
     return [
         CBAdvertisementDataServiceUUIDsKey: [serviceUUID],
-        CBAdvertisementDataServiceDataKey: [serviceUUID: data],
+        CBAdvertisementDataManufacturerDataKey: md,
     ]
 }
 

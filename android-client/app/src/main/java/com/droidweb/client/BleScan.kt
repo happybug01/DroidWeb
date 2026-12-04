@@ -53,8 +53,10 @@ suspend fun scanBle(ctx: Context, timeoutMs: Long = 15000): BleServer? {
     return suspendCancellableCoroutine { cont ->
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                val sd = result.scanRecord?.serviceData?.get(DROIDWEB_BLE_SERVICE) ?: return
-                val parsed = parseBleServiceData(sd, result.rssi)
+                // Paquet = manufacturer data, company ID 0xFFFF (test) + payload 'D','W',v3,ip,port,flags,name
+                val mfg = result.scanRecord?.manufacturerSpecificData?.get(0xFFFF) ?: return
+                if (mfg.size < 12) return
+                val parsed = parseBleServiceData(mfg.copyOfRange(2, mfg.size), result.rssi)
                 if (parsed != null && (best == null || parsed.rssi > best!!.rssi)) best = parsed
                 if (parsed != null && !cont.isActive) return
                 if (parsed != null) cont.resume(parsed)
