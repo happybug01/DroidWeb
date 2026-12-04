@@ -225,15 +225,19 @@ class NativePlayer(
 
     fun attachSurface(s: Surface) { surface = s; maybeConfigure() }
 
+    private var dbgJob: Job? = null
+
     fun start() {
         if (running) return
         running = true
         scope.launch { videoLoop() }
         scope.launch { audioLoop() }
+        dbgJob = scope.launch { while (running) { kotlinx.coroutines.delay(2000); dbg() } }
     }
 
     fun stop() {
         running = false
+        dbgJob?.cancel()
         try { videoWs?.close(1000, "bye") } catch (_: Exception) {}
         try { audioWs?.close(1000, "bye") } catch (_: Exception) {}
         try { micWs?.close(1000, "bye") } catch (_: Exception) {}
@@ -289,6 +293,7 @@ class NativePlayer(
                         }
                     }
                     override fun onMessage(ws: WebSocket, bytes: ByteString) {
+                        rxBytes += bytes.size.toLong()
                         try { handleVideo(bytes.toByteArray()) } catch (_: Exception) {}
                     }
                     override fun onClosed(ws: WebSocket, code: Int, reason: String) { videoWs = null; done.complete(Unit) }
@@ -465,8 +470,14 @@ class NativePlayer(
     private var framesIn = 0
     private var framesOut = 0
     private var decErr = ""
+    private var rxBytes = 0L
+    private var rxT = System.currentTimeMillis()
     private fun dbg() {
-        ui.value = ui.value.copy(dbg = "NAL:$nalCount SPS:${if (sps != null) "✓" else "✗"} PPS:${if (pps != null) "✓" else "✗"} in:$framesIn out:$framesOut ${decErr}")
+        val now = System.currentTimeMillis()
+        val dt = (now - rxT) / 1000.0
+        val kbs = if (dt > 0.5) (rxBytes * 8 / 1000.0 / dt).toInt() else 0
+        ui.value = ui.value.copy(dbg = "rx:${kbs}Kbit/s NAL:$nalCount SPS:${if (sps != null) "✓" else "✗"} PPS:${if (pps != null) "✓" else "✗"} in:$framesIn out:$framesOut $decErr")
+        rxBytes = 0; rxT = now
     }
     private fun feedDecoder(nal: ByteArray) {
         val dec = decoder ?: return

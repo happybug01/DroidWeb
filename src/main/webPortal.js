@@ -624,16 +624,26 @@ function start() {
             if (useTls) opts.agent = new https.Agent({ rejectUnauthorized: false });
             up = new WebSocket(`${proto}://127.0.0.1:${P.port}/${qs}`, opts);
           } catch { try { clientWs.close(); } catch {} return; }
-          const pipe = (from, to) => {
-            from.on('message', (d, isBin) => { try { to.send(d, { binary: isBin }); } catch {} });
+          // débit du flux vidéo (Ko/s) pour diagnostiquer un écran noir
+          const stat = { down: 0, up: 0, t: Date.now() };
+          const iv = setInterval(() => {
+            const dt = (Date.now() - stat.t) / 1000;
+            if (dt >= 5) {
+              logConn('📊 débit flux vidéo', req, `↓ ${(stat.down / dt / 128).toFixed(0)} Kbit/s (${(stat.down / dt / 1024).toFixed(1)} Ko/s) · ↑ ${(stat.up / dt / 128).toFixed(0)} Kbit/s`, 'info');
+              stat.down = 0; stat.up = 0; stat.t = Date.now();
+            }
+          }, 2000);
+          clientWs.on('close', () => clearInterval(iv));
+          const pipe = (from, to, add) => {
+            from.on('message', (d, isBin) => { try { add(d.length ?? d.byteLength ?? 0); } catch {} try { to.send(d, { binary: isBin }); } catch {} });
             from.on('close', () => { try { to.close(); } catch {} });
             from.on('error', () => { try { to.close(); } catch {} });
           };
           up.on('open', () => {
             logConn('🟢 connexion flux vidéo RÉUSSIE', req, `via ${via}`, 'ok');
-            pipe(up, clientWs);
+            pipe(up, clientWs, (n) => { stat.down += n; });
           });
-          pipe(clientWs, up);
+          pipe(clientWs, up, (n) => { stat.up += n; });
           up.on('unexpected-response', (req2, res) => { logConn('❌ connexion flux ÉCHOUÉE', req, `via ${via}`, 'err', 'ws-scrcpy a répondu HTTP ' + (res && res.statusCode)); try { clientWs.close(); } catch {} });
           up.on('error', (e) => { logConn('❌ connexion flux ÉCHOUÉE', req, `via ${via}`, 'err', String(e.message || e).slice(0, 120)); });
         });
