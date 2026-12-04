@@ -11,8 +11,8 @@ android {
         applicationId 'com.droidweb.client'
         minSdk 24
         targetSdk 34
-        versionCode 58
-        versionName '1.11.9'
+        versionCode 59
+        versionName '1.11.10'
     }
 
     signingConfigs {
