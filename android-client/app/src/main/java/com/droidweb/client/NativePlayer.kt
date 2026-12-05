@@ -27,7 +27,6 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.security.SecureRandom
@@ -39,14 +38,14 @@ import javax.net.ssl.X509TrustManager
 
 /**
  * Lecteur NATIF DroidWeb : connexion WebSocket sécurisée (wss + certificat épinglé SHA-256)
- * directement sur le flux scrcpy du PC, décodage H.264 via MediaCodec (Surface),
- * envoi des touchs/clavier (protocole de contrôle scrcpy), audio de l'Android
- * (WS /audio → AudioTrack) et micro (WS /mic → AudioRecord).
+ * sur le portail (wss://host[:8001]/stream en LAN, wss://host/stream en Internet),
+ * décodage H.264 via MediaCodec en mode BYTE-STREAM (le décodeur parse lui-même les start codes),
+ * envoi des touchs/clavier (protocole de contrôle scrcpy), audio (WS /audio) et micro (WS /mic).
  *
  * Protocole (serveur ws-scrcpy patché DroidWeb, action=proxy-adb) :
  * - messages binaires commençant par "scrcpy_initial" : infos device (nom 64 octets après le magic)
  * - "scrcpy_message" : messages device (presse-papier, etc.) — ignorés
- * - sinon : flux H.264 Annex B (morceaux TCP arbitraires, NALs séparés par des start codes)
+ * - sinon : flux H.264 brut (Annex B) envoyé tel quel au décodeur
  * - contrôle (client → serveur, binaire) : touch=2, keycode=0, scroll=3, back=4 (voir ScrcpyProto)
  */
 object ScrcpyProto {
@@ -81,7 +80,8 @@ object ScrcpyProto {
     }
 
     fun keycode(action: Int, code: Int): ByteArray {
-        val b = ByteArray(13)
+        // FIX v1.11.11 : 14 octets (type1+action1+keycode4+repeat4+meta4) — 13 plantait (IndexOutOfBounds)
+        val b = ByteArray(14)
         b[0] = TYPE_KEYCODE.toByte(); b[1] = action.toByte()
         putInt(b, 2, code); putInt(b, 6, 0); putInt(b, 10, 0)
         return b
@@ -115,7 +115,7 @@ class NativePlayer(
     private val token: String,
     private val fp: String?,
     private val qpreset: String = "auto",
-    private val viaPortal: Boolean = false, // true = mode Internet (tunnel) : le flux passe par wss://host/stream
+    private val viaPortal: Boolean = false, // true = le flux passe par le proxy wss://host[:port]/stream du portail
     private val deviceId: String = "",
     private val deviceKey: String = "",
 ) {
@@ -144,8 +144,7 @@ class NativePlayer(
         /**
          * Client OkHttp :
          * - fp présent (mode LAN) : certificat auto-signé accepté MAIS épinglé (SHA-256 SPKI) → anti-MITM.
-         * - fp vide (mode Internet / tunnel Cloudflare) : vérification TLS STANDARD (vrai certificat public),
-         *   aucun pinning (le certificat Cloudflare tourne), la sécurité repose sur TLS + token.
+         * - fp vide (mode Internet / tunnel) : vérification TLS STANDARD (vrai certificat public du relais).
          */
         fun pinnedClient(host: String, fp: String?): OkHttpClient {
             val b = OkHttpClient.Builder()
@@ -168,7 +167,7 @@ class NativePlayer(
             return b.build()
         }
 
-        /** Interroge le portail PC (HTTPS épinglé) : liste des Android + port du flux vidéo. */
+        /** Interroge le portail PC (HTTPS épinglé en LAN) : liste des Android + port du flux vidéo. */
         suspend fun discover(host: String, portalPort: Int, token: String, fp: String?, deviceId: String = "", deviceKey: String = ""): Discovered {
             return kotlinx.coroutines.withContext(Dispatchers.IO) {
                 try {
@@ -214,16 +213,24 @@ class NativePlayer(
     @Volatile var running = false
         private set
 
-    private val nalBuf = ByteArrayOutputStream()
-    private var sps: ByteArray? = null
-    private var pps: ByteArray? = null
     private var configured = false
     private var videoW = 0
     private var videoH = 0
     var onFirstFrame: (() -> Unit)? = null
     private var firstFrame = false
 
-    fun attachSurface(s: Surface) { surface = s; maybeConfigure() }
+    fun attachSurface(s: Surface) {
+        val old = surface
+        surface = s
+        // Si la SurfaceView a été recréée, le décodeur doit être reconfiguré sur la NOUVELLE surface,
+        // sinon il rend sur une surface morte → écran noir.
+        if (configured && old != null && old != s) {
+            decodeJob?.cancel()
+            try { decoder?.stop(); decoder?.release() } catch (_: Exception) {}
+            decoder = null; configured = false
+        }
+        configureDecoder()
+    }
 
     private var dbgJob: Job? = null
 
@@ -258,8 +265,10 @@ class NativePlayer(
                 ui.value = ui.value.copy(conn = if (videoWs == null) ConnState.CONNECTING else ConnState.RECONNECTING,
                     step = (if (viaPortal) "🌍 Connexion Internet (tunnel)…" else "📶 Connexion au flux vidéo…") + (if (essai > 1) " (essai $essai)" else ""),
                     progress = if (essai > 1) 20 else 10)
+                // Le port du portail est TOUJOURS inclus quand ≠ 443 (LAN = 8001 où /stream est servi).
+                val pPart = if (portalPort == 443) "" else ":$portalPort"
                 val url = if (viaPortal)
-                    "wss://$host/stream?action=proxy-adb&remote=tcp:8886" +
+                    "wss://$host$pPart/stream?action=proxy-adb&remote=tcp:8886" +
                         "&udid=${URLEncoder.encode(udid, "UTF-8")}&token=${URLEncoder.encode(token, "UTF-8")}"
                 else
                     "wss://$host:$streamPort/?action=proxy-adb&remote=tcp:8886" +
@@ -268,15 +277,14 @@ class NativePlayer(
                 authHeaders().forEach { (k, v) -> rb.header(k, v) }
                 val req = rb.build()
                 ui.value = ui.value.copy(conn = if (videoWs == null) ConnState.CONNECTING else ConnState.RECONNECTING,
-                    step = if (viaPortal) "Ouverture du flux vidéo via Internet (tunnel)…" else "Ouverture du flux vidéo…", progress = 60)
+                    step = if (viaPortal) "Ouverture du flux vidéo via le portail (${if (portalPort == 443) "Internet/tunnel" else "Wi-Fi :$portalPort"})…" else "Ouverture du flux vidéo…", progress = 60)
                 val done = CompletableDeferred<Unit>()
-                // Timeout : si le WS n'ouvre pas en 25 s, on affiche l'erreur au lieu de tourner en boucle
                 val timeoutJob = scope.launch {
                     delay(45000)
                     if (running && videoWs == null) {
                         ui.value = ui.value.copy(conn = ConnState.ERROR,
                             error = "Timeout : le flux vidéo n'a pas répondu en 45 s" +
-                                (if (viaPortal) " — vérifiez que le tunnel Internet est actif (onglet Émulateur → 🌍 Internet) et que l'émulateur tourne." else " — même Wi-Fi ? pare-feu ?"))
+                                (if (viaPortal && portalPort == 443) " — vérifiez que le tunnel Internet est actif et que l'émulateur tourne." else if (viaPortal) " — même Wi-Fi ? pare-feu ? portail 8001 ouvert ?" else " — même Wi-Fi ? pare-feu ?"))
                         done.complete(Unit)
                     }
                 }
@@ -303,7 +311,7 @@ class NativePlayer(
                         val code = response?.code
                         ui.value = ui.value.copy(conn = ConnState.ERROR, step = "❌ Échec de connexion",
                             error = (t.message ?: "connexion perdue") + (if (code != null) " (HTTP $code)" else "") +
-                                (if (viaPortal) " — tunnel Internet actif ? (onglet Émulateur → 🌍)" else ""))
+                                (if (viaPortal && portalPort == 443) " — tunnel Internet actif ?" else ""))
                         done.complete(Unit)
                     }
                 })
@@ -335,10 +343,11 @@ class NativePlayer(
                 }
             } catch (_: Exception) {}
             sendVideoSettings()
+            configureDecoder()
             return
         }
         if (startsWith(data, "scrcpy_message")) return
-        feedAnnexB(data)
+        feedRaw(data)
     }
 
     private fun readInt32(b: ByteArray, o: Int): Int =
@@ -362,7 +371,7 @@ class NativePlayer(
             val s = maxSize.toFloat() / maxOf(w, h)
             w = (w * s).toInt(); h = (h * s).toInt()
         }
-        // s'assurer que les dimensions sont paires (requis par H.264)
+        // dimensions paires (requis par H.264)
         w = w and 0x7ffffffe; h = h and 0x7ffffffe
         val opts = codecOpts.toByteArray(Charsets.UTF_8)
         val b = ByteArray(1 + 35 + 4 + opts.size + 4)
@@ -396,111 +405,77 @@ class NativePlayer(
         return true
     }
 
-    /** Accumule les octets et découpe les NALs complets (start codes Annex B). */
-    private fun feedAnnexB(chunk: ByteArray) {
-        synchronized(nalBuf) {
-            nalBuf.write(chunk)
-            val buf = nalBuf.toByteArray()
-            val positions = ArrayList<Int>()
-            var i = 0
-            while (i < buf.size - 3) {
-                if (buf[i] == 0.toByte() && buf[i + 1] == 0.toByte() && buf[i + 2] == 1.toByte()) { positions.add(i); i += 3 } else i++
-            }
-            if (positions.size < 2) {
-                if (buf.size > 16 * 1024 * 1024) nalBuf.reset()
-                return
-            }
-            val complete = ArrayList<ByteArray>()
-            for (k in 0 until positions.size - 1) {
-                val s = positions[k] + 3
-                var e = positions[k + 1]
-                while (e > s && buf[e - 1] == 0.toByte()) e-- // retire les 0 du prochain start code
-                if (e > s) complete.add(buf.copyOfRange(s, e))
-            }
-            nalBuf.reset()
-            nalBuf.write(buf, positions.last(), buf.size - positions.last())
-            for (nal in complete) handleNal(nal)
+    // v1.11.11 : PLUS DE PARSER NAL MAISON. Le flux (Annex B) est envoyé tel quel
+    // au décodeur MediaCodec en mode byte-stream : il détecte lui-même les start codes.
+    // L'ancien découpage feedAnnexB/feedAvcc était la source des écrans noirs (0 NAL détecté).
+    private var firstHexLogged = false
+
+    private fun feedRaw(chunk: ByteArray) {
+        if (chunk.isEmpty()) return
+        val dec = decoder
+        if (dec == null || !configured) { rawBuffered += chunk.size.toLong(); return }
+        if (!firstHexLogged && chunk.size >= 16) {
+            firstHexLogged = true
+            decErr = "head:" + chunk.take(16).joinToString("") { "%02x".format(it) }
         }
-    }
-
-    private fun handleNal(nal: ByteArray) {
-        if (nal.isEmpty()) return
-        when (nal[0].toInt() and 0x1f) {
-            7 -> { sps = nal; dbg(); maybeConfigure() }
-            8 -> { pps = nal; dbg(); maybeConfigure() }
-            else -> feedDecoder(nal)
+        rawBytes += chunk.size.toLong()
+        var off = 0
+        while (off < chunk.size) {
+            try {
+                var idx = dec.dequeueInputBuffer(10000)
+                if (idx < 0) idx = dec.dequeueInputBuffer(10000)
+                if (idx < 0) break // décodeur plein : on lâche la fin (flux temps réel)
+                val buf = dec.getInputBuffer(idx) ?: break
+                val n = minOf(buf.remaining(), chunk.size - off)
+                if (ptsBase < 0) ptsBase = System.nanoTime() / 1000
+                buf.put(chunk, off, n)
+                dec.queueInputBuffer(idx, 0, n, System.nanoTime() / 1000 - ptsBase, 0)
+                framesIn++
+                off += n
+            } catch (e: Exception) { decErr = e.javaClass.simpleName; break }
         }
+        dbg()
     }
 
-    private fun avcc(nal: ByteArray): ByteBuffer {
-        val b = ByteBuffer.allocate(4 + nal.size)
-        b.putInt(nal.size)
-        b.put(nal)
-        b.flip()
-        return b
-    }
-
-    private fun maybeConfigure() {
-        val s = sps ?: return
-        val p = pps ?: return
+    // v1.11.11 : configuration en mode byte-stream (pas de csd-0/csd-1, pas de parsing SPS) :
+    // le décodeur reçoit le flux brut et extrait lui-même SPS/PPS/dimensions (INFO_OUTPUT_FORMAT_CHANGED).
+    private fun configureDecoder() {
         if (configured) return
         val surf = surface ?: return
-        val size = parseSpsSize(s)
-        if (size == null) { decErr = "SPS illisible"; dbg(); return }
-        videoW = size.first; videoH = size.second
+        var w = screenW; var h = screenH
+        if (w <= 0 || h <= 0) { w = 1080; h = 2400 }
+        videoW = w; videoH = h
         ui.value = ui.value.copy(videoW = videoW, videoH = videoH)
         try {
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, videoW, videoH)
-            format.setByteBuffer("csd-0", avcc(s))
-            format.setByteBuffer("csd-1", avcc(p))
-            format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 4 * 1024 * 1024)
+            format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 8 * 1024 * 1024)
             val dec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            dec.configure(format, surf, null, 0)
+            dec.configure(format, surf, null, 0) // byte-stream : pas de csd
             dec.start()
             decoder = dec
             configured = true
             decodeJob = scope.launch { decodeLoop(dec) }
         } catch (e: Exception) {
+            decErr = "décodeur: ${e.message}"
             ui.value = ui.value.copy(error = "décodeur: ${e.message}")
+            dbg()
         }
     }
 
     private var ptsBase = -1L
-    private var nalCount = 0
     private var framesIn = 0
     private var framesOut = 0
     private var decErr = ""
     private var rxBytes = 0L
+    private var rawBytes = 0L
+    private var rawBuffered = 0L
     private var rxT = System.currentTimeMillis()
     private fun dbg() {
         val now = System.currentTimeMillis()
         val dt = (now - rxT) / 1000.0
         val kbs = if (dt > 0.5) (rxBytes * 8 / 1000.0 / dt).toInt() else 0
-        ui.value = ui.value.copy(dbg = "rx:${kbs}Kbit/s NAL:$nalCount SPS:${if (sps != null) "✓" else "✗"} PPS:${if (pps != null) "✓" else "✗"} in:$framesIn out:$framesOut $decErr")
-        rxBytes = 0; rxT = now
-    }
-    private fun feedDecoder(nal: ByteArray) {
-        val dec = decoder ?: return
-        if (!configured) return
-        nalCount++
-        try {
-            var idx = dec.dequeueInputBuffer(10000)
-            if (idx < 0) idx = dec.dequeueInputBuffer(10000)
-            if (idx >= 0) {
-                framesIn++
-                val buf = dec.getInputBuffer(idx) ?: return
-                val avcc = avcc(nal)
-                val n = avcc.remaining()
-                if (n <= buf.remaining()) {
-                    if (ptsBase < 0) ptsBase = System.nanoTime() / 1000
-                    buf.put(avcc)
-                    dec.queueInputBuffer(idx, 0, n, System.nanoTime() / 1000 - ptsBase, 0)
-                } else {
-                    dec.queueInputBuffer(idx, 0, 0, 0, 0)
-                }
-            }
-        } catch (e: Exception) { decErr = e.javaClass.simpleName; }
-        dbg()
+        ui.value = ui.value.copy(dbg = "rx:${kbs}Kbit/s raw:${rawBytes}B in:$framesIn out:$framesOut ${if (rawBuffered > 0) "buf:$rawBuffered" else ""} $decErr")
+        rxBytes = 0; rawBytes = 0; rawBuffered = 0; rxT = now
     }
 
     private fun decodeLoop(dec: MediaCodec) {
@@ -636,88 +611,6 @@ class NativePlayer(
     }
 
     private fun send(b: ByteArray) {
-        try { videoWs?.send(ByteString.of(*b)) } catch (_: Exception) {} // okio: ByteString.of(vararg)
-    }
-
-    // ---------- Parse SPS (résolution) ----------
-
-    private fun parseSpsSize(sps: ByteArray): Pair<Int, Int>? {
-        try {
-            // retire le header NAL (1 octet) et l'emulation prevention (00 00 03)
-            val rbsp = ByteArrayOutputStream()
-            var i = 1
-            while (i < sps.size) {
-                if (i + 2 < sps.size && sps[i] == 0.toByte() && sps[i + 1] == 0.toByte() && sps[i + 2] == 3.toByte()) {
-                    rbsp.write(0); rbsp.write(0); i += 3
-                } else {
-                    rbsp.write(sps[i].toInt()); i++
-                }
-            }
-            val bits2 = BitReader(rbsp.toByteArray())
-            val prof = bits2.readBits(8).toInt()
-            bits2.readBits(8); bits2.readBits(8)
-            bits2.readUE()
-            if (prof == 100 || prof == 110 || prof == 122 || prof == 244 || prof == 44 || prof == 83 || prof == 86 || prof == 118 || prof == 128 || prof == 138 || prof == 139 || prof == 134 || prof == 135) {
-                val chroma = bits2.readUE().toInt()
-                if (chroma == 3) bits2.readBits(1)
-                bits2.readUE() // bit depth luma
-                bits2.readUE() // bit depth chroma
-                bits2.readBits(1) // qpprime
-                if (bits2.readBits(1) == 1L) { // seq scaling matrix
-                    val count = if (chroma == 3) 12 else 8
-                    for (j in 0 until count) {
-                        if (bits2.readBits(1) == 1L) {
-                            val size = if (j < 6) 16 else 64
-                            var lastScale = 8; var nextScale = 8
-                            for (k in 0 until size) {
-                                if (nextScale != 0) {
-                                    val delta = bits2.readSE()
-                                    nextScale = (lastScale + delta + 256) % 256
-                                }
-                                lastScale = if (nextScale == 0) lastScale else nextScale
-                            }
-                        }
-                    }
-                }
-            }
-            bits2.readUE() // log2 max frame num
-            val picOrder = bits2.readUE().toInt()
-            if (picOrder == 0) bits2.readUE()
-            else if (picOrder == 1) { bits2.readBits(1); bits2.readSE(); bits2.readSE(); val n = bits2.readUE().toInt(); for (j in 0 until n) bits2.readSE() }
-            bits2.readUE() // max num ref frames
-            bits2.readBits(1) // gaps
-            val picW = bits2.readUE().toInt() + 1
-            val picHMap = bits2.readUE().toInt() + 1
-            val frameMbsOnly = bits2.readBits(1).toInt()
-            if (frameMbsOnly == 0) bits2.readBits(1)
-            bits2.readBits(1) // direct 8x8
-            if (bits2.readBits(1) == 1L) { // frame cropping
-                bits2.readUE(); bits2.readUE(); bits2.readUE(); bits2.readUE()
-            }
-            val h = picHMap * (2 - frameMbsOnly)
-            return Pair(picW * 16, h * 16)
-        } catch (_: Exception) { return null }
-    }
-
-    private class BitReader(private val data: ByteArray) {
-        private var bitPos = 0
-        fun readBits(n: Int): Long {
-            var v = 0L
-            repeat(n) {
-                val byte = if (bitPos / 8 < data.size) data[bitPos / 8].toInt() and 0xff else 0
-                v = (v shl 1) or ((byte shr (7 - (bitPos % 8))) and 1).toLong()
-                bitPos++
-            }
-            return v
-        }
-        fun readUE(): Long {
-            var zeros = 0
-            while (readBits(1) == 0L && zeros < 32) zeros++
-            return (1L shl zeros) - 1 + readBits(zeros)
-        }
-        fun readSE(): Int {
-            val k = readUE()
-            return if (k % 2 == 0L) -((k / 2).toInt()) else ((k + 1) / 2).toInt()
-        }
+        try { videoWs?.send(ByteString.of(*b)) } catch (_: Exception) {}
     }
 }

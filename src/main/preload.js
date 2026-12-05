@@ -22,7 +22,7 @@ contextBridge.exposeInMainWorld('droid', {
   portalDevices: () => ipcRenderer.invoke('portal:devices'),
   portalClients: () => ipcRenderer.invoke('portal:clients'),
   portalPaired: (forgetId) => ipcRenderer.invoke('portal:paired', forgetId),
-  tunnelStart: () => ipcRenderer.invoke('tunnel:start'),
+  tunnelStart: (mode) => ipcRenderer.invoke('tunnel:start', mode),
   tunnelStop: () => ipcRenderer.invoke('tunnel:stop'),
   tunnelStatus: () => ipcRenderer.invoke('tunnel:status'),
   bleStart: () => ipcRenderer.invoke('ble:start'),

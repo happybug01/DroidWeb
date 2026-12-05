@@ -85,7 +85,7 @@ fun App() {
     val connMsg = mutableStateOf("")
     fun connectNative() {
         scope.launch {
-            connMsg.value = "🔍 (30 %) Connexion au portail de l'ordinateur…"
+            connMsg.value = "🔓 (30 %) Connexion au portail de l'ordinateur…"
             val prefs = ctx.getSharedPreferences("droidweb", android.content.Context.MODE_PRIVATE)
             val server = prefs.getString("server", "") ?: ""
             val token = prefs.getString("token", "") ?: ""
@@ -93,11 +93,14 @@ fun App() {
             val deviceKey0 = prefs.getString("deviceKey", "") ?: ""
             if (server.isBlank() || (token.isBlank() && (deviceId0.isBlank() || deviceKey0.isBlank()))) { connMsg.value = "❌ Pas appairé : scannez d'abord le QR code affiché sur l'ordinateur."; return@launch }
             val mode = prefs.getString("mode", "lan") ?: "lan"
+            // FIX v1.11.10 : stratégie unique = tout passe par le portail, mais avec le BON port :
+            // LAN (Wi-Fi) = portail HTTPS 8001 + pinning SPKI ; Internet (tunnel) = 443, vrai certificat TLS, pas de pinning.
+            // Avant, viaPortal=true forçait le port 443 même en LAN → discover/WS sur le mauvais port → écran noir en Wi-Fi.
+            val internet = mode == "internet"
             val host = server.substringBefore(":")
-            val viaPortal = true // stratégie unique : tout passe par le portail (8001 LAN / 443 Internet), jamais le port 8000 directement
-            val portalPort = if (viaPortal) 443 else (server.substringAfter(":", "8001").toIntOrNull() ?: 8001)
-            var fp = prefs.getString("fp", "") ?: ""
-            if (viaPortal) fp = "" // mode Internet : vrai certificat Cloudflare, pas de pinning
+            val viaPortal = true
+            val portalPort = if (internet) 443 else (server.substringAfter(":", "8001").toIntOrNull() ?: 8001)
+            var fp = if (internet) "" else (prefs.getString("fp", "") ?: "")
             val qpreset = prefs.getString("qpreset", "auto") ?: "auto"
             var d = NativePlayer.discover(host, portalPort, token, fp, deviceId0, deviceKey0)
             // Auto-réparation : si le pinning échoue (empreinte obsolète, ex. vieux appairage
