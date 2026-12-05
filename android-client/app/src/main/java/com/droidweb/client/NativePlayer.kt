@@ -144,7 +144,8 @@ class NativePlayer(
         /**
          * Client OkHttp :
          * - fp présent (mode LAN) : certificat auto-signé accepté MAIS épinglé (SHA-256 SPKI) → anti-MITM.
-         * - fp vide (mode Internet / tunnel) : vérification TLS STANDARD (vrai certificat public du relais).
+         * - fp vide (mode Internet / tunnel Cloudflare) : vérification TLS STANDARD (vrai certificat public),
+         *   aucun pinning (le certificat Cloudflare tourne), la sécurité repose sur TLS + token.
          */
         fun pinnedClient(host: String, fp: String?): OkHttpClient {
             val b = OkHttpClient.Builder()
@@ -214,6 +215,10 @@ class NativePlayer(
         private set
 
     private var configured = false
+    private var configuredAt = 0L
+    private var dropStreak = 0
+    private var lastFramesOut = -1
+    private var lastOutT = 0L
     private var videoW = 0
     private var videoH = 0
     var onFirstFrame: (() -> Unit)? = null
@@ -239,7 +244,24 @@ class NativePlayer(
         running = true
         scope.launch { videoLoop() }
         scope.launch { audioLoop() }
-        dbgJob = scope.launch { while (running) { kotlinx.coroutines.delay(2000); dbg() } }
+        dbgJob = scope.launch { while (running) {
+            kotlinx.coroutines.delay(2000)
+            dbg()
+            // FIX v1.11.12 : watchdog anti-écran-noir — force une reconnexion si aucune image
+            // n'est décodée 15 s après la config, ou si le compteur de frames est figé depuis 20 s.
+            val now = System.currentTimeMillis()
+            if (configured && running) {
+                if (framesOut == 0 && configuredAt > 0 && now - configuredAt > 15000) {
+                    ui.value = ui.value.copy(error = "aucune image après 15 s — reconnexion…")
+                    try { videoWs?.close(1000, "no-video") } catch (_: Exception) {}
+                } else if (framesOut == lastFramesOut && lastFramesOut >= 0 && now - lastOutT > 20000) {
+                    ui.value = ui.value.copy(error = "flux figé depuis 20 s — reconnexion…")
+                    try { videoWs?.close(1000, "stalled") } catch (_: Exception) {}
+                } else {
+                    if (framesOut != lastFramesOut) { lastFramesOut = framesOut; lastOutT = now }
+                }
+            }
+        } }
     }
 
     fun stop() {
@@ -279,6 +301,7 @@ class NativePlayer(
                 ui.value = ui.value.copy(conn = if (videoWs == null) ConnState.CONNECTING else ConnState.RECONNECTING,
                     step = if (viaPortal) "Ouverture du flux vidéo via le portail (${if (portalPort == 443) "Internet/tunnel" else "Wi-Fi :$portalPort"})…" else "Ouverture du flux vidéo…", progress = 60)
                 val done = CompletableDeferred<Unit>()
+                // Timeout : si le WS n'ouvre pas en 45 s, on affiche l'erreur au lieu de tourner en boucle
                 val timeoutJob = scope.launch {
                     delay(45000)
                     if (running && videoWs == null) {
@@ -343,6 +366,12 @@ class NativePlayer(
                 }
             } catch (_: Exception) {}
             sendVideoSettings()
+            if (configured) {
+                // FIX v1.11.12 : scrcpy_initial renvoyé (reconnexion ou restart du serveur côté émulateur)
+                // → on renvoie les réglages vidéo et on flush le décodeur pour repartir propre.
+                try { decoder?.flush() } catch (_: Exception) {}
+            }
+            configuredAt = System.currentTimeMillis()
             configureDecoder()
             return
         }
@@ -360,7 +389,7 @@ class NativePlayer(
         if (w <= 0 || h <= 0) { w = 1080; h = 2400 }
         var bitrate = 8_000_000
         var maxFps = 60
-        var iFrame = 10
+        var iFrame = 3
         var codecOpts = ""
         var maxSize = 0
         when (qpreset) {
@@ -371,7 +400,7 @@ class NativePlayer(
             val s = maxSize.toFloat() / maxOf(w, h)
             w = (w * s).toInt(); h = (h * s).toInt()
         }
-        // dimensions paires (requis par H.264)
+        // s'assurer que les dimensions sont paires (requis par H.264)
         w = w and 0x7ffffffe; h = h and 0x7ffffffe
         val opts = codecOpts.toByteArray(Charsets.UTF_8)
         val b = ByteArray(1 + 35 + 4 + opts.size + 4)
@@ -424,7 +453,13 @@ class NativePlayer(
             try {
                 var idx = dec.dequeueInputBuffer(10000)
                 if (idx < 0) idx = dec.dequeueInputBuffer(10000)
-                if (idx < 0) break // décodeur plein : on lâche la fin (flux temps réel)
+                if (idx < 0) {
+                    // FIX v1.11.12 : decoder plein de façon persistante = retard qui s'accumule (latence) → flush
+                    dropStreak++
+                    if (dropStreak > 100) { try { dec.flush() } catch (_: Exception) {}; dropStreak = 0 }
+                    break // on laisse tomber la fin (le flux est temps réel)
+                }
+                dropStreak = 0
                 val buf = dec.getInputBuffer(idx) ?: break
                 val n = minOf(buf.remaining(), chunk.size - off)
                 if (ptsBase < 0) ptsBase = System.nanoTime() / 1000
@@ -454,6 +489,9 @@ class NativePlayer(
             dec.start()
             decoder = dec
             configured = true
+            configuredAt = System.currentTimeMillis()
+            lastFramesOut = -1
+            lastOutT = System.currentTimeMillis()
             decodeJob = scope.launch { decodeLoop(dec) }
         } catch (e: Exception) {
             decErr = "décodeur: ${e.message}"
@@ -477,6 +515,7 @@ class NativePlayer(
         ui.value = ui.value.copy(dbg = "rx:${kbs}Kbit/s raw:${rawBytes}B in:$framesIn out:$framesOut ${if (rawBuffered > 0) "buf:$rawBuffered" else ""} $decErr")
         rxBytes = 0; rawBytes = 0; rawBuffered = 0; rxT = now
     }
+
 
     private fun decodeLoop(dec: MediaCodec) {
         val info = MediaCodec.BufferInfo()
@@ -611,6 +650,7 @@ class NativePlayer(
     }
 
     private fun send(b: ByteArray) {
-        try { videoWs?.send(ByteString.of(*b)) } catch (_: Exception) {}
+        try { videoWs?.send(ByteString.of(*b)) } catch (_: Exception) {} // okio: ByteString.of(vararg)
     }
+
 }
