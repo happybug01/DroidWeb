@@ -4,7 +4,9 @@
 # certificat « Apple Development » dans le trousseau (compte Apple gratuit OK).
 set -euo pipefail
 cd "$(dirname "$0")"
-TEAM="HJ57NW98BP"
+TEAM="${DEVELOPMENT_TEAM:-42T9B5HZQP}"
+
+mkdir -p build
 
 echo "== Archive (signature development, équipe $TEAM) =="
 xcodebuild -project DroidWebClient.xcodeproj -scheme DroidWebClient \
@@ -12,10 +14,9 @@ xcodebuild -project DroidWebClient.xcodeproj -scheme DroidWebClient \
   -destination 'generic/platform=iOS' \
   -archivePath build/DroidWebClient.xcarchive \
   archive -allowProvisioningUpdates \
-  
   CODE_SIGN_IDENTITY="Apple Development" \
   CODE_SIGN_STYLE=Automatic \
-  DEVELOPMENT_TEAM="$TEAM" \
+  DEVELOPMENT_TEAM="$TEAM"
 
 echo "== Export .ipa =="
 cat > build/exportOptions.plist <<EOF
@@ -23,7 +24,6 @@ cat > build/exportOptions.plist <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>method</key><string>development</string>
-  
   <key>signingStyle</key><string>automatic</string>
   <key>stripSwiftSymbols</key><true/>
   <key>destination</key><string>export</string>

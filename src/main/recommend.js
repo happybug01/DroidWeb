@@ -13,7 +13,6 @@ const VERSIONS = [
   { api: 28, name: 'Android 9 Pie', minRAM: 6, recRAM: 8, unsupported: 'Indisponible : l\'encodeur vidéo H.264 de l\'émulateur Android 9 (API 28) échoue (MediaCodec error 0x80000000) → aucune image, écran blanc. Utilisez Android 11+.' },
   { api: 29, name: 'Android 10', minRAM: 6, recRAM: 8, unsupported: 'Indisponible sur cette machine : l\'encodeur H.264 de l\'émulateur Android 10 (API 29) échoue (screenrecord : Encoder failed err=-38) → aucune image, écran blanc. Utilisez Android 11+.' },
   { api: 30, name: 'Android 11', minRAM: 8, recRAM: 10, tag: 'Le plus ancien supporté' },
-  { api: 30, name: 'Android 11', minRAM: 8, recRAM: 10 },
   { api: 31, name: 'Android 12', minRAM: 8, recRAM: 12 },
   { api: 32, name: 'Android 12L', minRAM: 8, recRAM: 12 },
   { api: 33, name: 'Android 13', minRAM: 10, recRAM: 12 },
@@ -80,7 +79,7 @@ function verdict(bench, recs) {
   if (top) return { niveau: 'capable', texte: `Machine capable : ${top.name} est recommandé. Les versions plus récentes sont aussi envisageables.` };
   const possible = recs.find((r) => r.status === 'possible');
   if (possible) return { niveau: 'modeste', texte: `Machine modeste : ${possible.name} est le meilleur compromis. Au-delà, ce sera lent.` };
-  return { niveau: 'insuffisante', texte: 'Ressources insuffisantes pour une expérience fluide : privilégiez Android 10 ou une machine plus puissante.' };
+  return { niveau: 'insuffisante', texte: 'Ressources insuffisantes pour une expérience fluide avec Android 11+ : utilisez une machine plus puissante.' };
 }
 
 module.exports = { VERSIONS, ARM64_MIN_API, MIN_API, recommend, verdict };

@@ -31,9 +31,27 @@ async function addApk(srcPath) {
   return { name: path.basename(dest), path: dest, installedNow: installed };
 }
 
+function resolveLocalApk(name, options = {}) {
+  if (typeof name !== 'string' || !name || name.includes('\0') ||
+      path.basename(name) !== name || path.win32.basename(name) !== name || path.extname(name).toLowerCase() !== '.apk') {
+    throw new Error('Nom APK invalide');
+  }
+  ensureDirs();
+  const root = fs.realpathSync(P.apks);
+  const candidate = path.join(root, name);
+  let resolved;
+  try { resolved = fs.realpathSync(candidate); }
+  catch (e) { if (options.allowMissing && e.code === 'ENOENT') return null; throw e; }
+  const rel = path.relative(root, resolved);
+  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel) || !fs.statSync(resolved).isFile()) {
+    throw new Error('APK hors du dossier autorisé');
+  }
+  return resolved;
+}
+
 function removeLocalApk(name) {
-  const p = path.join(P.apks, name);
-  if (fs.existsSync(p)) fs.unlinkSync(p);
+  const resolved = resolveLocalApk(name, { allowMissing: true });
+  if (resolved) fs.unlinkSync(path.join(fs.realpathSync(P.apks), name));
   return true;
 }
 
@@ -103,4 +121,4 @@ async function installClientApk(apkPath) {
   return true;
 }
 
-module.exports = { listLocalApks, addApk, removeLocalApk, listInstalledApps, launchApp, uninstallApp, installClientApk, labelFromApk };
+module.exports = { listLocalApks, addApk, resolveLocalApk, removeLocalApk, listInstalledApps, launchApp, uninstallApp, installClientApk, labelFromApk };

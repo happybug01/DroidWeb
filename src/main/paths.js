@@ -92,7 +92,9 @@ function certFingerprint() {
 }
 
 function ensureDirs() {
-  for (const d of [P.root, P.sdk, P.apks, P.logs, P.avdHome]) {
+  fs.mkdirSync(P.root, { recursive: true, mode: 0o700 });
+  if (process.platform !== 'win32') fs.chmodSync(P.root, 0o700);
+  for (const d of [P.sdk, P.apks, P.logs, P.avdHome]) {
     fs.mkdirSync(d, { recursive: true });
   }
 }
@@ -102,7 +104,10 @@ function loadState() {
 }
 function saveState(patch) {
   const s = { ...loadState(), ...patch };
-  fs.writeFileSync(P.state, JSON.stringify(s, null, 2));
+  fs.mkdirSync(P.root, { recursive: true, mode: 0o700 });
+  if (process.platform !== 'win32') fs.chmodSync(P.root, 0o700);
+  fs.writeFileSync(P.state, JSON.stringify(s, null, 2), { mode: 0o600 });
+  if (process.platform !== 'win32') fs.chmodSync(P.state, 0o600);
   return s;
 }
 

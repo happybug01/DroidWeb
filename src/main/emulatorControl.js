@@ -10,11 +10,27 @@ const { toolPaths, envWithTools, run } = require('./installer');
 
 const running = { emulator: null, server: null };
 
+function terminateOwnedChild(child) {
+  if (!child || !child.pid || child.exitCode !== null) return;
+  const pid = Math.trunc(child.pid);
+  try {
+    if (process.platform === 'win32') {
+      execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'ignore' });
+    } else {
+      // Les processus sont lancés detached par DroidWeb : ce groupe ne contient que ses enfants.
+      process.kill(-pid, 'SIGTERM');
+    }
+  } catch {
+    try { child.kill('SIGTERM'); } catch {}
+  }
+}
+
 function adbBin() { return toolPaths().adb; }
 function emuBin() { return toolPaths().emu; }
 
 async function adb(args, timeout = 20000) {
-  const r = await run(adbBin(), args, {});
+  const r = await run(adbBin(), args, { timeout });
+  if (r.code === -2) throw new Error(r.out.trim());
   return r.out;
 }
 
@@ -44,39 +60,7 @@ function selectedAvd() {
   return st.avd || (avds[0] && avds[0].name) || null;
 }
 
-// Supprime automatiquement les AVD invalides ou obsolètes :
-// - API < 30 (Android 9/10) : encodeur H.264 de l'émulateur cassé → écran blanc
-// - image système absente du disque (ex. images android-28/29 supprimées)
-let avdPurgeDone = false;
-function purgeUnsupportedAvds(log = () => {}) {
-  if (avdPurgeDone) return;
-  avdPurgeDone = true;
-  try {
-    const MIN_API = 30;
-    const st = loadState();
-    for (const a of listAvds()) {
-      let obsolete = false, why = '';
-      if (!a.api) { obsolete = true; why = 'config.ini illisible (API inconnue)'; }
-      else if (a.api < MIN_API) { obsolete = true; why = `Android API ${a.api} < ${MIN_API} : encodeur H.264 cassé, écran blanc`; }
-      if (a.api && a.imageType && a.arch) {
-        const imgDir = path.join(P.sdk, 'system-images', `android-${a.api}`, a.imageType, a.arch);
-        if (!fs.existsSync(imgDir)) { obsolete = true; why = `image système manquante (${imgDir})`; }
-      }
-      if (obsolete) {
-        log(`🗑 Suppression de l'appareil « ${a.name} » (${why})`);
-        try { fs.rmSync(path.join(P.avdHome, a.name + '.ini'), { force: true }); } catch {}
-        try { fs.rmSync(path.join(P.avdHome, a.name + '.avd'), { recursive: true, force: true }); } catch {}
-        if (st.selectedAvd === a.name || st.avd === a.name) {
-          const { selectedAvd: _s, avd: _a, ...rest } = st;
-          try { saveState(rest); } catch {}
-        }
-      }
-    }
-  } catch {}
-}
-
 async function status() {
-  purgeUnsupportedAvds();
   const st = loadState();
   let devices = '';
   try { devices = await adb(['devices']); } catch {}
@@ -125,14 +109,6 @@ function memFreeGB() {
     }
   } catch {}
   return null;
-}
-
-// Tue les processus qemu orphelins d'anciennes sessions (ils mangent la RAM et bloquent le boot)
-function killOrphanQemu() {
-  try {
-    if (process.platform === 'win32') return;
-    execSync("pkill -f 'qemu-system.*droidweb' 2>/dev/null || true");
-  } catch {}
 }
 
 async function waitBoot(log, child, tries = 400) {
@@ -201,8 +177,7 @@ async function startEmulator(log = () => {}) {
   if (s.emulatorRunning) { log('ℹ L\'émulateur tourne déjà.'); return s; }
 
   await adb(['start-server']);
-  // Nettoyage des qemu zombies + contrôle RAM avant de lancer
-  killOrphanQemu();
+  // Contrôle RAM avant de lancer : ne jamais arrêter un émulateur externe par recherche de nom.
   const ramCfg = (() => {
     try {
       const c = fs.readFileSync(path.join(P.avdHome, avd + '.avd', 'config.ini'), 'utf8');
@@ -218,7 +193,7 @@ async function startEmulator(log = () => {}) {
   const audioOn = !(st2.settings && st2.settings.emulatorAudio === false);
   // Quick-boot : on NE met PAS -no-snapshot → l'émulateur reprend le snapshot du boot précédent
   // (démarrage en quelques secondes au lieu de 1-3 min). -no-boot-anim + caméras off + réseau full speed.
-  const args = ['-avd', avd, '-no-window', '-no-boot-anim', '-camera-back', 'none', '-camera-front', 'none',
+  const args = ['-avd', avd, '-port', '5554', '-no-window', '-no-boot-anim', '-camera-back', 'none', '-camera-front', 'none',
     '-netspeed', 'full', '-netdelay', 'none', ...(audioOn ? [] : ['-no-audio']), '-gpu', 'swiftshader_indirect'];
   if (audioOn) log('🔊 Son de l\'Android activé sur cet ordinateur.');
   const child = spawn(emuBin(), args, { env: envWithTools(), detached: process.platform !== 'win32', stdio: ['ignore', fs.openSync(path.join(P.logs, 'emulator.log'), 'a'), fs.openSync(path.join(P.logs, 'emulator.err.log'), 'a')] });
@@ -259,7 +234,7 @@ function ensureCerts() {
 
 function writeWsScrcpyHttpsConfig() {
   // Force ws-scrcpy en HTTPS (secure:true) avec notre certificat auto-signé, port 8000
-  if (!ensureCerts()) return null;
+  if (!ensureCerts()) throw new Error('Certificats TLS absents : démarrage HTTP refusé. Réinstallez les certificats DroidWeb.');
   const cfg = [
     'server:',
     '  - secure: true',
@@ -272,7 +247,7 @@ function writeWsScrcpyHttpsConfig() {
     '',
   ].join('\n');
   const cfgPath = path.join(P.ws, 'droidweb-https.yaml');
-  try { fs.writeFileSync(cfgPath, cfg); } catch {}
+  fs.writeFileSync(cfgPath, cfg, { mode: 0o600 });
   return cfgPath;
 }
 
@@ -287,7 +262,7 @@ async function startServer(log = () => {}) {
   // (évite le rebuild webpack à chaque démarrage) ; sinon retomber sur « npm start » à la racine.
   const distIndex = path.join(P.ws, 'dist', 'index.js');
   const useDist = fs.existsSync(distIndex);
-  const srvEnv = { ...envWithTools(), DROIDWEB_TOKEN: pairToken(), ...(httpsCfg ? { WS_SCRCPY_CONFIG: httpsCfg } : {}) };
+  const srvEnv = { ...envWithTools(), DROIDWEB_TOKEN: pairToken(), WS_SCRCPY_CONFIG: httpsCfg };
   const child = useDist
     ? spawn(path.join(toolPaths().nodeBin, process.platform === 'win32' ? 'node.exe' : 'node'), ['index.js'], { cwd: path.join(P.ws, 'dist'), env: srvEnv, detached: process.platform !== 'win32', stdio: ['ignore', fs.openSync(path.join(P.logs, 'ws.log'), 'a'), fs.openSync(path.join(P.logs, 'ws.err.log'), 'a')] })
     : spawn(path.join(toolPaths().nodeBin, npmCmd), ['start'], { cwd: P.ws, env: srvEnv, detached: process.platform !== 'win32', stdio: ['ignore', fs.openSync(path.join(P.logs, 'ws.log'), 'a'), fs.openSync(path.join(P.logs, 'ws.err.log'), 'a')] });
@@ -302,33 +277,20 @@ async function startServer(log = () => {}) {
 }
 
 async function stopAll(log = () => {}) {
-  // Arrêt propre d'abord : « adb emu kill » laisse à qemu le temps de sauvegarder le snapshot (quick-boot)
-  try { await adb(['emu', 'kill']); } catch {}
-  // Attendre que qemu s'arrête vraiment (jusqu'à 10 s) AVANT le pkill, sinon le snapshot n'est pas écrit
-  for (let i = 0; i < 10; i++) {
-    await new Promise((r) => setTimeout(r, 1000));
-    const gone = await new Promise((resolve) => {
-      const s = net.connect(5554, '127.0.0.1');
-      s.on('connect', () => { s.destroy(); resolve(false); });
-      s.on('error', () => resolve(true));
-      setTimeout(() => { s.destroy(); resolve(true); }, 1500);
-    });
-    if (gone) break;
-  }
-  try {
-    if (process.platform === 'win32') {
-      execSync(`taskkill /F /IM emulator.exe /T 2>nul & taskkill /F /IM node.exe /FI "WINDOWTITLE eq *" 2>nul`, { shell: true });
-    } else {
-      execSync("pkill -f 'ws-scrcpy' ; pkill -f 'emulator.*droidweb' ; true");
+  const emulator = running.emulator;
+  running.emulator = null;
+  if (emulator && emulator.exitCode === null) {
+    // Le processus lancé par DroidWeb est explicitement fixé sur emulator-5554.
+    try { await adb(['-s', 'emulator-5554', 'emu', 'kill'], 5000); } catch {}
+    for (let i = 0; i < 10 && emulator.exitCode === null; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
     }
-  } catch {}
-  try {
-    const pid = parseInt(fs.readFileSync(path.join(P.root, 'ws.pid'), 'utf8'), 10);
-    if (pid) process.kill(pid, 'SIGTERM');
-    fs.unlinkSync(path.join(P.root, 'ws.pid'));
-  } catch {}
-  if (running.emulator) { try { running.emulator.kill(); } catch {} running.emulator = null; }
-  if (running.server) { try { running.server.kill(); } catch {} running.server = null; }
+    if (emulator.exitCode === null) terminateOwnedChild(emulator);
+  }
+  const server = running.server;
+  running.server = null;
+  terminateOwnedChild(server);
+  try { fs.unlinkSync(path.join(P.root, 'ws.pid')); } catch {}
   saveState({ lastStoppedAt: new Date().toISOString() });
   log('⏹ DroidWeb est arrêté.');
 }

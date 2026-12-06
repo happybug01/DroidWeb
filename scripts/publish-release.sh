@@ -12,6 +12,10 @@ VERSION="${1:-v1.4.1}"
 V="${VERSION#v}"
 ONLY="${2:-}"
 cd "$(dirname "$0")/.."
+if ! bash scripts/check-a11y.sh; then
+  echo "❌ Contrôle accessibilité échoué : aucune opération de publication n'a été tentée." >&2
+  exit 1
+fi
 REPO="happybug01/DroidWeb"
 API="https://api.github.com/repos/$REPO"
 UP="https://uploads.github.com/repos/$REPO"
@@ -20,6 +24,13 @@ want() { # want <clé> → vrai si mode complet ou clé demandée
   [ -z "$ONLY" ] && return 0
   case ",$ONLY," in *",$1,"*) return 0;; *) return 1;; esac
 }
+
+if [ -n "$ONLY" ]; then
+  IFS=',' read -r -a SELECTED_KEYS <<< "$ONLY"
+  for key in "${SELECTED_KEYS[@]}"; do
+    case "$key" in mac-arm64|mac-x64|win-x64|win-arm64|linux-x64|linux-arm64|apk) ;; *) echo "❌ Plateforme inconnue : $key" >&2; exit 1;; esac
+  done
+fi
 
 TOKEN="${GH_TOKEN:-}"
 [ -z "$TOKEN" ] && [ -f "$HOME/.droidweb_gh_token" ] && TOKEN="$(cat "$HOME/.droidweb_gh_token")"
@@ -68,6 +79,23 @@ if [ -n "$ONLY" ]; then
     PREV_TAG=$(echo "$PREV" | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'])" 2>/dev/null || true)
     echo "ℹ Release précédente (latest) : $PREV_TAG (id=$PREV_ID) — les autres plateformes y seront recopiées."
   fi
+fi
+
+# En mode partiel, vérifier et télécharger les assets hérités AVANT de créer la release.
+PREV_DIR=""
+cleanup_prev_assets() { [ -z "$PREV_DIR" ] || rm -rf "$PREV_DIR"; }
+trap cleanup_prev_assets EXIT
+if [ -n "$ONLY" ]; then
+  [ -n "$PREV_ID" ] && [ -n "$PREV_TAG" ] || { echo "❌ Release précédente indisponible : mode partiel annulé avant toute mutation." >&2; exit 1; }
+  PREV_ASSETS=$(curl -sf --retry 3 -H "$AUTH" "$API/releases/$PREV_ID/assets?per_page=100") || { echo "❌ Liste des assets précédents inaccessible : mode partiel annulé." >&2; exit 1; }
+  PREV_DIR=$(mktemp -d "${TMPDIR:-/tmp}/droidweb-prev-assets.XXXXXX")
+  for name in "${STABLE_NAMES[@]}"; do
+    AID=$(python3 -c 'import json,sys; print(next((str(a["id"]) for a in json.load(sys.stdin) if a["name"] == sys.argv[1]), ""))' "$name" <<< "$PREV_ASSETS")
+    [ -n "$AID" ] || { echo "❌ Asset précédent manquant : $name — mode partiel annulé." >&2; exit 1; }
+    TMPF="$PREV_DIR/$name"
+    curl -sfL --retry 3 -H "$AUTH" -H "Accept: application/octet-stream" -o "$TMPF" "$API/releases/assets/$AID" || { echo "❌ Téléchargement préalable impossible : $name — mode partiel annulé." >&2; exit 1; }
+    [ -s "$TMPF" ] || { echo "❌ Asset précédent vide : $name — mode partiel annulé." >&2; exit 1; }
+  done
 fi
 
 MODE_TXT="toutes les plateformes"
@@ -166,22 +194,13 @@ done
 if [ -n "$ONLY" ] && [ -n "$PREV_ID" ]; then
   echo ""
   echo "🔁 Recopie des autres plateformes depuis $PREV_TAG ..."
-  PREV_ASSETS=$(curl -sf --retry 3 -H "$AUTH" "$API/releases/$PREV_ID/assets?per_page=100")
   for name in "${STABLE_NAMES[@]}"; do
     EXIST=$(curl -s -H "$AUTH" "$API/releases/$ID/assets?per_page=100" | python3 -c "import json,sys; d=json.load(sys.stdin); print(1 if any(a['name']=='$name' for a in d) else 0)" 2>/dev/null || echo 0)
     [ "$EXIST" = "1" ] && continue
-    AID=$(echo "$PREV_ASSETS" | python3 -c "
-import json,sys
-name='$name'
-for a in json.load(sys.stdin):
-    if a['name']==name: print(a['id']); break
-" 2>/dev/null || true)
-    [ -z "$AID" ] && { echo "  = $name absent de $PREV_TAG, ignoré"; continue; }
-    TMPF=$(mktemp /tmp/dw-asset-XXXXXX)
-    echo "  ⬇ $name depuis $PREV_TAG ..."
-    curl -sfL --retry 3 -H "$AUTH" -H "Accept: application/octet-stream" -o "$TMPF" "$API/releases/assets/$AID" || { echo "  ✘ téléchargement échoué pour $name" >&2; rm -f "$TMPF"; continue; }
+    TMPF="$PREV_DIR/$name"
+    [ -s "$TMPF" ] || { echo "  ✘ asset pré-téléchargé manquant : $name" >&2; exit 1; }
+    echo "  ⬆ $name depuis $PREV_TAG ..."
     upload_asset "$TMPF" "$name"
-    rm -f "$TMPF"
   done
 fi
 

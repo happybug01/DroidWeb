@@ -13,6 +13,7 @@ const { WebSocketServer, WebSocket } = require('ws');
 const { P, loadState, pairToken, certFingerprint, pairedDevices, issueDevice, verifyDeviceAuth, forgetDevice } = require('./paths');
 const emu = require('./emulatorControl');
 const audioBridge = require('./audioBridge');
+const { isPrivateIP, allowPairInfo } = require('./networkPolicy');
 const APP_VERSION = require('../../package.json').version;
 
 function ensureCerts() {
@@ -50,17 +51,6 @@ function checkToken(req, url) {
     if (d) { req.pairedDevice = d; return true; }
   }
   return false;
-}
-
-// Vrai si l'IP est privée/loopback (LAN) — faux si publique (Internet, ex. via tunnel Cloudflare)
-function isPrivateIP(ip) {
-  if (!ip) return true;
-  ip = ip.replace('::ffff:', '');
-  if (ip === '127.0.0.1' || ip === '::1' || ip.startsWith('fe80:') || ip.startsWith('fc') || ip.startsWith('fd')) return true;
-  const m = ip.match(/^(\d+)\.(\d+)\./);
-  if (!m) return false;
-  const a = +m[1], b = +m[2];
-  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }
 
 let server = null;
@@ -314,7 +304,7 @@ function qsFromQ(q){
 }
 function streamHref(serial){
   var q = savedQ();
-  var p = new URLSearchParams({action:'stream', udid:serial, player:pickPlayer(), ws:STREAM_WS+'/?action=goog-device-list&token='+encodeURIComponent(TOKEN), fitToScreen:'1'});
+  var p = new URLSearchParams({action:'stream', udid:serial, player:pickPlayer(), ws:STREAM_WS+'?action=goog-device-list&token='+encodeURIComponent(TOKEN), fitToScreen:'1'});
   var qs = qsFromQ(q); if (qs) p.set('__dummy',''); // placeholder
   var extra = qs ? '&'+qs : '';
   // ⚠ pas de "/" entre le token et "#!" : sinon le token est lu "TOKEN/" → 403 côté ws-scrcpy
@@ -328,9 +318,25 @@ function refreshLinks(){
   });
   var last = null; try { last = localStorage.getItem('droidweb-last-udid'); } catch(e){}
   var el = document.getElementById('last-session');
-  if (last && document.querySelector('.stream-link[data-serial="'+last+'"]')) {
-    el.innerHTML = '<a class="btn-open alt" style="display:inline-block;margin-bottom:10px" href="'+streamHref(last)+'" target="_blank" rel="noopener">🔁 Reprendre la dernière session ('+last+')</a>';
-  } else el.innerHTML = '';
+  var exists = last && Array.from(document.querySelectorAll('.stream-link')).some(function(a){
+    return a.getAttribute('data-serial') === last;
+  });
+  el.replaceChildren();
+  if (exists) {
+    var link = document.createElement('a');
+    link.className = 'btn-open alt';
+    link.style.display = 'inline-block';
+    link.style.marginBottom = '10px';
+    link.href = streamHref(last);
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = '🔁 Reprendre la dernière session (' + last + ')';
+    el.appendChild(link);
+  }
+}
+
+function esc(s){
+  return String(s).replace(/[&<>"']/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]); });
 }
 
 // UI presets
@@ -435,8 +441,8 @@ async function refresh(){
       return;
     }
     el.innerHTML = d.devices.map(function(x){
-      return '<div class="dev"><div class="dev-info"><div class="dev-name">🤖 '+x.model+'</div><div class="dev-sub">'+x.android+(x.battery?' · 🔋 '+x.battery:'')+' · <span class="mono">'+x.serial+'</span></div></div>'+
-      '<a class="btn-open stream-link" data-serial="'+x.serial+'" href="#" target="_blank" rel="noopener">▶ Ouvrir Android</a></div>';
+      return '<div class="dev"><div class="dev-info"><div class="dev-name">🤖 '+esc(x.model)+'</div><div class="dev-sub">'+esc(x.android)+(x.battery?' · 🔋 '+esc(x.battery):'')+' · <span class="mono">'+esc(x.serial)+'</span></div></div>'+
+      '<a class="btn-open stream-link" data-serial="'+esc(x.serial)+'" href="#" target="_blank" rel="noopener">▶ Ouvrir Android</a></div>';
     }).join('');
     refreshLinks();
   }catch(e){}
@@ -467,9 +473,9 @@ async function handle(req, res) {
   // Public sur le LAN uniquement (scan réseau = même Wi-Fi). Via Internet (tunnel Cloudflare),
   // le token ne se récupère PAS ici : il est transmis uniquement via le QR « Accès Internet ».
   if (url.pathname === '/api/pairinfo') {
-    const cfIP = (req.headers['cf-connecting-ip'] || '').toString();
-    const ip = (req.socket.remoteAddress || '').replace('::ffff:', '');
-    if (cfIP && !isPrivateIP(cfIP)) {
+    const socketIP = req.socket.remoteAddress || '';
+    const ip = socketIP.replace('::ffff:', '');
+    if (!allowPairInfo(socketIP, req.headers['cf-connecting-ip'])) {
       res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'pairinfo réservé au réseau local — via Internet, scannez le QR « Accès Internet » affiché sur l\'ordinateur.' }));
       return;
@@ -586,10 +592,9 @@ function start() {
     if (server) return resolve(server.address());
     ensureCerts();
     const useTls = fs.existsSync(path.join(P.certs, 'cert.pem')) && fs.existsSync(path.join(P.certs, 'key.pem'));
+    if (!useTls) return reject(new Error('Certificats TLS absents : démarrage HTTP du portail refusé. Réinstallez les certificats DroidWeb.'));
     const onReq = (req, res) => { handle(req, res).catch((e) => { try { res.writeHead(500); res.end(String(e)); } catch {} }); };
-    server = useTls
-      ? https.createServer({ cert: fs.readFileSync(path.join(P.certs, 'cert.pem')), key: fs.readFileSync(path.join(P.certs, 'key.pem')) }, onReq)
-      : http.createServer(onReq);
+    server = https.createServer({ cert: fs.readFileSync(path.join(P.certs, 'cert.pem')), key: fs.readFileSync(path.join(P.certs, 'key.pem')) }, onReq);
     wssAudio = new WebSocketServer({ noServer: true });
     wssMic = new WebSocketServer({ noServer: true });
     wssStream = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });

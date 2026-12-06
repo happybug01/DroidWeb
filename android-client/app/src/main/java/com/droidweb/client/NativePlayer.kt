@@ -208,13 +208,17 @@ class NativePlayer(
     private var micJob: Job? = null
     private var audioTrack: AudioTrack? = null
 
-    private var decoder: MediaCodec? = null
+    @Volatile private var decoder: MediaCodec? = null
     private var decodeJob: Job? = null
+    private val decoderLock = Any()
     @Volatile private var surface: Surface? = null
     @Volatile var running = false
         private set
 
-    private var configured = false
+    @Volatile private var configured = false
+    @Volatile private var streamInfoReceived = false
+    private var configuredWidth = 0
+    private var configuredHeight = 0
     private var configuredAt = 0L
     private var dropStreak = 0
     private var lastFramesOut = -1
@@ -225,16 +229,23 @@ class NativePlayer(
     private var firstFrame = false
 
     fun attachSurface(s: Surface) {
-        val old = surface
-        surface = s
-        // Si la SurfaceView a été recréée, le décodeur doit être reconfiguré sur la NOUVELLE surface,
-        // sinon il rend sur une surface morte → écran noir.
-        if (configured && old != null && old != s) {
-            decodeJob?.cancel()
-            try { decoder?.stop(); decoder?.release() } catch (_: Exception) {}
-            decoder = null; configured = false
+        synchronized(decoderLock) {
+            val old = surface
+            surface = s
+            // Si la SurfaceView a été recréée, le décodeur doit être reconfiguré sur la NOUVELLE surface,
+            // sinon il rend sur une surface morte → écran noir.
+            if (old != null && old != s) releaseDecoderLocked()
         }
         configureDecoder()
+    }
+
+    fun detachSurface(s: Surface) {
+        synchronized(decoderLock) {
+            if (surface === s || surface == s) {
+                surface = null
+                releaseDecoderLocked()
+            }
+        }
     }
 
     private var dbgJob: Job? = null
@@ -242,6 +253,7 @@ class NativePlayer(
     fun start() {
         if (running) return
         running = true
+        configureDecoder()
         scope.launch { videoLoop() }
         scope.launch { audioLoop() }
         dbgJob = scope.launch { while (running) {
@@ -271,8 +283,8 @@ class NativePlayer(
         try { audioWs?.close(1000, "bye") } catch (_: Exception) {}
         try { micWs?.close(1000, "bye") } catch (_: Exception) {}
         micJob?.cancel()
-        try { decoder?.stop(); decoder?.release() } catch (_: Exception) {}
-        decoder = null; configured = false
+        releaseDecoder()
+        surface = null
         try { audioTrack?.stop(); audioTrack?.release() } catch (_: Exception) {}
         audioTrack = null
         scope.cancel()
@@ -347,30 +359,35 @@ class NativePlayer(
         }
     }
 
-    private var screenW = 0
-    private var screenH = 0
+    @Volatile private var screenW = 0
+    @Volatile private var screenH = 0
 
     private fun handleVideo(data: ByteArray) {
         if (startsWith(data, "scrcpy_initial")) {
             val name = String(data, 14, minOf(64, data.size - 14)).trimEnd('\u0000')
             ui.value = ui.value.copy(device = name.ifBlank { udid })
-            // parse: magic(14) + name(64) + displaysCount(i32) + DisplayInfo{displayId,w,h,...}(24)
-            try {
-                if (data.size >= 14 + 64 + 4 + 24) {
-                    val o = 14 + 64
-                    val displays = readInt32(data, o)
-                    if (displays >= 1) {
-                        screenW = readInt32(data, o + 4 + 4)
-                        screenH = readInt32(data, o + 4 + 8)
+            val displaySize = ScrcpyVideoProtocol.parseInitialDisplaySize(data)
+            if (displaySize != null) {
+                screenW = displaySize.width
+                screenH = displaySize.height
+                streamInfoReceived = true
+                synchronized(decoderLock) {
+                    if (configured) {
+                        if (configuredWidth != screenW || configuredHeight != screenH) {
+                            releaseDecoderLocked()
+                        } else {
+                            try { decoder?.flush() } catch (_: Exception) { releaseDecoderLocked() }
+                        }
                     }
                 }
-            } catch (_: Exception) {}
-            sendVideoSettings()
-            if (configured) {
-                // FIX v1.11.12 : scrcpy_initial renvoyé (reconnexion ou restart du serveur côté émulateur)
-                // → on renvoie les réglages vidéo et on flush le décodeur pour repartir propre.
-                try { decoder?.flush() } catch (_: Exception) {}
+                firstFrame = false
+                framesIn = 0
+                framesOut = 0
+                ptsBase = -1L
+                lastFramesOut = -1
+                firstHexLogged = false
             }
+            sendVideoSettings()
             configuredAt = System.currentTimeMillis()
             configureDecoder()
             return
@@ -379,53 +396,9 @@ class NativePlayer(
         feedRaw(data)
     }
 
-    private fun readInt32(b: ByteArray, o: Int): Int =
-        ((b[o].toInt() and 0xff) shl 24) or ((b[o + 1].toInt() and 0xff) shl 16) or
-            ((b[o + 2].toInt() and 0xff) shl 8) or (b[o + 3].toInt() and 0xff)
-
     /** Envoie les réglages vidéo (message de contrôle 101) — indispensable pour démarrer l'encodeur. */
     private fun sendVideoSettings() {
-        var w = screenW; var h = screenH
-        if (w <= 0 || h <= 0) { w = 1080; h = 2400 }
-        var bitrate = 8_000_000
-        var maxFps = 60
-        var iFrame = 3
-        var codecOpts = ""
-        var maxSize = 0
-        when (qpreset) {
-            "haute" -> { bitrate = 16_000_000; maxFps = 60; iFrame = 5 }
-            "latence" -> { bitrate = 6_000_000; maxFps = 60; maxSize = 1280; iFrame = 2; codecOpts = "tune=zerolatency" }
-        }
-        if (maxSize > 0 && maxOf(w, h) > maxSize) {
-            val s = maxSize.toFloat() / maxOf(w, h)
-            w = (w * s).toInt(); h = (h * s).toInt()
-        }
-        // s'assurer que les dimensions sont paires (requis par H.264)
-        w = w and 0x7ffffffe; h = h and 0x7ffffffe
-        val opts = codecOpts.toByteArray(Charsets.UTF_8)
-        val b = ByteArray(1 + 35 + 4 + opts.size + 4)
-        var o = 0
-        b[o++] = 101 // TYPE_CHANGE_STREAM_PARAMETERS
-        o = putInt(b, o, bitrate); o = putInt(b, o, maxFps)
-        b[o++] = iFrame.toByte()
-        o = putShort(b, o, w); o = putShort(b, o, h)
-        o += 8 // crop l/t/r/b = 0
-        b[o++] = 0 // sendFrameMeta
-        b[o++] = 0xff.toByte() // lockedVideoOrientation = -1
-        o = putInt(b, o, 0) // displayId
-        o = putInt(b, o, opts.size); System.arraycopy(opts, 0, b, o, opts.size); o += opts.size
-        putInt(b, o, 0) // encoderName len = 0 (auto)
-        send(b)
-    }
-
-    private fun putInt(b: ByteArray, o: Int, v: Int): Int {
-        b[o] = (v shr 24).toByte(); b[o + 1] = (v shr 16).toByte()
-        b[o + 2] = (v shr 8).toByte(); b[o + 3] = v.toByte()
-        return o + 4
-    }
-    private fun putShort(b: ByteArray, o: Int, v: Int): Int {
-        b[o] = (v shr 8).toByte(); b[o + 1] = v.toByte()
-        return o + 2
+        send(ScrcpyVideoProtocol.buildVideoSettings(screenW, screenH, qpreset))
     }
 
     private fun startsWith(d: ByteArray, magic: String): Boolean {
@@ -451,22 +424,27 @@ class NativePlayer(
         var off = 0
         while (off < chunk.size) {
             try {
-                var idx = dec.dequeueInputBuffer(10000)
-                if (idx < 0) idx = dec.dequeueInputBuffer(10000)
-                if (idx < 0) {
-                    // FIX v1.11.12 : decoder plein de façon persistante = retard qui s'accumule (latence) → flush
-                    dropStreak++
-                    if (dropStreak > 100) { try { dec.flush() } catch (_: Exception) {}; dropStreak = 0 }
-                    break // on laisse tomber la fin (le flux est temps réel)
+                val consumed = synchronized(decoderLock) {
+                    if (decoder !== dec || !configured) return@synchronized -1
+                    var idx = dec.dequeueInputBuffer(10000)
+                    if (idx < 0) idx = dec.dequeueInputBuffer(10000)
+                    if (idx < 0) {
+                        // FIX v1.11.12 : decoder plein de façon persistante = retard qui s'accumule (latence) → flush
+                        dropStreak++
+                        if (dropStreak > 100) { try { dec.flush() } catch (_: Exception) {}; dropStreak = 0 }
+                        return@synchronized 0 // on laisse tomber la fin (le flux est temps réel)
+                    }
+                    dropStreak = 0
+                    val buf = dec.getInputBuffer(idx) ?: return@synchronized 0
+                    val n = minOf(buf.remaining(), chunk.size - off)
+                    if (ptsBase < 0) ptsBase = System.nanoTime() / 1000
+                    buf.put(chunk, off, n)
+                    dec.queueInputBuffer(idx, 0, n, System.nanoTime() / 1000 - ptsBase, 0)
+                    framesIn++
+                    n
                 }
-                dropStreak = 0
-                val buf = dec.getInputBuffer(idx) ?: break
-                val n = minOf(buf.remaining(), chunk.size - off)
-                if (ptsBase < 0) ptsBase = System.nanoTime() / 1000
-                buf.put(chunk, off, n)
-                dec.queueInputBuffer(idx, 0, n, System.nanoTime() / 1000 - ptsBase, 0)
-                framesIn++
-                off += n
+                if (consumed <= 0) break
+                off += consumed
             } catch (e: Exception) { decErr = e.javaClass.simpleName; break }
         }
         dbg()
@@ -475,28 +453,75 @@ class NativePlayer(
     // v1.11.11 : configuration en mode byte-stream (pas de csd-0/csd-1, pas de parsing SPS) :
     // le décodeur reçoit le flux brut et extrait lui-même SPS/PPS/dimensions (INFO_OUTPUT_FORMAT_CHANGED).
     private fun configureDecoder() {
-        if (configured) return
-        val surf = surface ?: return
-        var w = screenW; var h = screenH
-        if (w <= 0 || h <= 0) { w = 1080; h = 2400 }
-        videoW = w; videoH = h
-        ui.value = ui.value.copy(videoW = videoW, videoH = videoH)
-        try {
-            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, videoW, videoH)
-            format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 8 * 1024 * 1024)
-            val dec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            dec.configure(format, surf, null, 0) // byte-stream : pas de csd
-            dec.start()
-            decoder = dec
-            configured = true
-            configuredAt = System.currentTimeMillis()
-            lastFramesOut = -1
-            lastOutT = System.currentTimeMillis()
-            decodeJob = scope.launch { decodeLoop(dec) }
-        } catch (e: Exception) {
-            decErr = "décodeur: ${e.message}"
-            ui.value = ui.value.copy(error = "décodeur: ${e.message}")
-            dbg()
+        synchronized(decoderLock) {
+            val surf = surface ?: return
+            val width = screenW
+            val height = screenH
+            when (ScrcpyVideoProtocol.decoderAction(
+                running = running,
+                hasSurface = surf.isValid,
+                width = if (streamInfoReceived) width else 0,
+                height = if (streamInfoReceived) height else 0,
+                isConfigured = configured && decoder != null,
+                configuredWidth = configuredWidth,
+                configuredHeight = configuredHeight,
+            )) {
+                ScrcpyVideoProtocol.DecoderAction.WAIT,
+                ScrcpyVideoProtocol.DecoderAction.KEEP -> return
+                ScrcpyVideoProtocol.DecoderAction.CONFIGURE,
+                ScrcpyVideoProtocol.DecoderAction.RECONFIGURE -> Unit
+            }
+
+            releaseDecoderLocked()
+            videoW = width
+            videoH = height
+            ui.value = ui.value.copy(videoW = videoW, videoH = videoH)
+            var created: MediaCodec? = null
+            try {
+                val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
+                format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 8 * 1024 * 1024)
+                val newDecoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                created = newDecoder
+                newDecoder.configure(format, surf, null, 0) // byte-stream : pas de csd
+                newDecoder.start()
+                decoder = newDecoder
+                configured = true
+                configuredWidth = width
+                configuredHeight = height
+                configuredAt = System.currentTimeMillis()
+                lastFramesOut = -1
+                lastOutT = System.currentTimeMillis()
+                decodeJob = scope.launch { decodeLoop(newDecoder) }
+            } catch (e: Exception) {
+                try { created?.stop() } catch (_: Exception) {}
+                try { created?.release() } catch (_: Exception) {}
+                decoder = null
+                configured = false
+                configuredWidth = 0
+                configuredHeight = 0
+                decErr = "décodeur: ${e.message}"
+                ui.value = ui.value.copy(error = "décodeur: ${e.message}")
+                dbg()
+            }
+        }
+    }
+
+    private fun releaseDecoder() {
+        synchronized(decoderLock) { releaseDecoderLocked() }
+    }
+
+    /** L'appelant doit détenir decoderLock. */
+    private fun releaseDecoderLocked() {
+        val old = decoder
+        decoder = null
+        configured = false
+        configuredWidth = 0
+        configuredHeight = 0
+        decodeJob?.cancel()
+        decodeJob = null
+        if (old != null) {
+            try { old.stop() } catch (_: Exception) {}
+            try { old.release() } catch (_: Exception) {}
         }
     }
 
@@ -519,27 +544,38 @@ class NativePlayer(
 
     private fun decodeLoop(dec: MediaCodec) {
         val info = MediaCodec.BufferInfo()
-        while (running) {
+        while (running && decoder === dec) {
             try {
-                val out = dec.dequeueOutputBuffer(info, 10000)
-                when {
-                    out == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        val f = dec.outputFormat
-                        videoW = f.getInteger(MediaFormat.KEY_WIDTH)
-                        videoH = f.getInteger(MediaFormat.KEY_HEIGHT)
-                        ui.value = ui.value.copy(videoW = videoW, videoH = videoH)
-                    }
-                    out >= 0 -> {
-                        framesOut++
-                        if (!firstFrame) {
-                            firstFrame = true
-                            ui.value = ui.value.copy(noVideo = false, step = "✅ Android connecté — image reçue", progress = 100)
-                            onFirstFrame?.invoke()
+                synchronized(decoderLock) {
+                    if (decoder !== dec) return
+                    val out = dec.dequeueOutputBuffer(info, 10000)
+                    when {
+                        out == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            val f = dec.outputFormat
+                            videoW = f.getInteger(MediaFormat.KEY_WIDTH)
+                            videoH = f.getInteger(MediaFormat.KEY_HEIGHT)
+                            ui.value = ui.value.copy(videoW = videoW, videoH = videoH)
                         }
-                        dec.releaseOutputBuffer(out, true)
+                        out >= 0 -> {
+                            framesOut++
+                            if (!firstFrame) {
+                                firstFrame = true
+                                ui.value = ui.value.copy(noVideo = false, step = "✅ Android connecté — image reçue", progress = 100)
+                                onFirstFrame?.invoke()
+                            }
+                            dec.releaseOutputBuffer(out, true)
+                        }
                     }
                 }
-            } catch (e: Exception) { decErr = e.javaClass.simpleName; dbg(); return }
+            } catch (e: Exception) {
+                decErr = e.javaClass.simpleName + (e.message?.let { ": $it" } ?: "")
+                dbg()
+                if (decoder === dec) {
+                    releaseDecoder()
+                    try { videoWs?.close(1000, "decoder-error") } catch (_: Exception) {}
+                }
+                return
+            }
         }
     }
 

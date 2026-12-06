@@ -16,5 +16,6 @@ exports.default = async function afterSign(context) {
     console.log(`✔ afterSign: ${productName}.app signé en ad-hoc`);
   } catch (e) {
     console.error('afterSign a échoué :', e.message);
+    throw e;
   }
 };

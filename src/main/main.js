@@ -97,7 +97,9 @@ app.whenReady().then(() => {
   // Portail web (accès navigateur depuis le Wi-Fi) : démarré dès le lancement de l'app
   try {
     webPortal.setClientApkPath(resolveClientApk());
-    webPortal.start().then(() => log('🌐 Portail web disponible sur le port ' + P.portalPort));
+    webPortal.start()
+      .then(() => log('🌐 Portail web disponible sur le port ' + P.portalPort))
+      .catch((e) => log('⚠ Portail web indisponible : ' + e.message));
   } catch (e) { log('⚠ Portail web indisponible : ' + e.message); }
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   // Reprise automatique d'Android si demandé dans les réglages (persistance « comme Steam »)
@@ -210,6 +212,7 @@ async function previewSerial() {
   } catch { return null; }
 }
 let frameCount = 0;
+let previewFramePromise = null;
 ipcMain.handle('preview:open', async () => {
   const serial = await previewSerial();
   if (!serial) return { ok: false, error: 'Aucun appareil Android détecté — démarrez l\'émulateur d\'abord (▶️ Démarrer).' };
@@ -221,31 +224,41 @@ ipcMain.handle('preview:open', async () => {
   });
   previewWin.on('closed', () => { previewWin = null; });
   previewWin.loadFile(path.join(__dirname, '..', 'renderer', 'preview.html'));
+  try {
+    const st = loadState();
+    const z = st.settings && st.settings.zoom;
+    if (z) previewWin.webContents.setZoomFactor(z);
+  } catch {}
   return { ok: true, udid: serial };
 });
 ipcMain.handle('preview:frame', async () => {
-  const serial = await previewSerial();
-  if (!serial) return { ok: false, error: 'pas d\'appareil' };
-  return await new Promise((resolve) => {
-    execFile(adbBin(), ['-s', serial, 'exec-out', 'screencap', '-p'], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: 8000 }, async (err, stdout) => {
-      if (err || !stdout || !stdout.length) return resolve({ ok: false, error: String(err && err.message || 'screencap vide').slice(0, 120) });
-      let w = 0, h = 0;
-      try {
-        // PNG IHDR : largeur/hauteur en BE aux octets 16..24
-        w = stdout.readUInt32BE(16); h = stdout.readUInt32BE(20);
-      } catch {}
-      frameCount++;
-      if (!w || !h) {
-        // repli : taille via wm size
+  if (previewFramePromise) return previewFramePromise;
+  previewFramePromise = (async () => {
+    const serial = await previewSerial();
+    if (!serial) return { ok: false, error: 'pas d\'appareil' };
+    return await new Promise((resolve) => {
+      execFile(adbBin(), ['-s', serial, 'exec-out', 'screencap', '-p'], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: 8000 }, async (err, stdout) => {
+        if (err || !stdout || !stdout.length) return resolve({ ok: false, error: String(err && err.message || 'screencap vide').slice(0, 120) });
+        let w = 0, h = 0;
         try {
-          const s = await emu.adb(['-s', serial, 'shell', 'wm', 'size']);
-          const m = s.match(/(\d+)x(\d+)/);
-          if (m) { w = parseInt(m[1], 10); h = parseInt(m[2], 10); }
+          // PNG IHDR : largeur/hauteur en BE aux octets 16..24
+          w = stdout.readUInt32BE(16); h = stdout.readUInt32BE(20);
         } catch {}
-      }
-      resolve({ ok: true, data: stdout.toString('base64'), w, h, n: frameCount });
+        frameCount++;
+        if (!w || !h) {
+          // repli : taille via wm size
+          try {
+            const s = await emu.adb(['-s', serial, 'shell', 'wm', 'size']);
+            const m = s.match(/(\d+)x(\d+)/);
+            if (m) { w = parseInt(m[1], 10); h = parseInt(m[2], 10); }
+          } catch {}
+        }
+        resolve({ ok: true, data: stdout.toString('base64'), w, h, n: frameCount });
+      });
     });
-  });
+  })();
+  try { return await previewFramePromise; }
+  finally { previewFramePromise = null; }
 });
 ipcMain.handle('preview:tap', async (ev, x, y) => { const s = await previewSerial(); if (s) await emu.adb(['-s', s, 'shell', 'input', 'tap', String(x), String(y)]).catch(() => {}); return { ok: true }; });
 ipcMain.handle('preview:swipe', async (ev, x1, y1, x2, y2, ms) => { const s = await previewSerial(); if (s) await emu.adb(['-s', s, 'shell', 'input', 'swipe', String(x1), String(y1), String(x2), String(y2), String(ms || 250)]).catch(() => {}); return { ok: true }; });
@@ -300,6 +313,7 @@ ipcMain.handle('ui:page', (ev, page) => { currentPage = page || 'dashboard'; });
 ipcMain.handle('ui:zoom', (ev, factor) => {
   const f = Math.min(2.0, Math.max(0.8, Number(factor) || 1));
   if (win && !win.isDestroyed()) win.webContents.setZoomFactor(f);
+  if (previewWin && !previewWin.isDestroyed()) previewWin.webContents.setZoomFactor(f);
   const st = loadState();
   saveState({ settings: { ...(st.settings || {}), zoom: f } });
   return f;
@@ -396,7 +410,7 @@ ipcMain.handle('apk:pick', async () => {
 ipcMain.handle('apk:addPaths', (ev, paths) => Promise.all(paths.map((p) => apks.addApk(p))));
 ipcMain.handle('apk:remove', (ev, name) => apks.removeLocalApk(name));
 ipcMain.handle('apk:installOne', async (ev, name) => {
-  const out = await emu.adb(['install', '-r', path.join(P.apks, name)]);
+  const out = await emu.adb(['install', '-r', apks.resolveLocalApk(name)]);
   return /Success/.test(out);
 });
 ipcMain.handle('apps:list', () => apks.listInstalledApps());
@@ -418,9 +432,14 @@ ipcMain.handle('update:install', async (ev, info) => {
   }
   return res;
 });
+const ALLOWED_LOGS = new Set(['emulator.err.log', 'emulator.log', 'ws.err.log', 'ws.log']);
 ipcMain.handle('logs:tail', (ev, name) => {
   try {
-    const f = path.join(P.logs, name);
+    if (typeof name !== 'string' || !ALLOWED_LOGS.has(name)) return '';
+    const root = fs.realpathSync(P.logs);
+    const f = fs.realpathSync(path.join(root, name));
+    const rel = path.relative(root, f);
+    if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel) || !fs.statSync(f).isFile()) return '';
     const content = fs.readFileSync(f, 'utf8');
     return content.slice(-8000);
   } catch { return ''; }

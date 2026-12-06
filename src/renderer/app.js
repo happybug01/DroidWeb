@@ -60,16 +60,33 @@ async function runBench() {
 
   const vd = $('#verdict');
   vd.className = 'verdict show ' + v.niveau;
-  vd.innerHTML = '<b>Verdict :</b> ' + v.texte;
+  vd.replaceChildren();
+  const verdictLabel = document.createElement('b');
+  verdictLabel.textContent = 'Verdict :';
+  vd.append(verdictLabel, document.createTextNode(' ' + v.texte));
 
   const list = $('#reco-list');
   list.innerHTML = '';
   for (const r of recommandations) {
     const div = document.createElement('div');
     div.className = 'reco ' + r.status;
-    div.innerHTML = `<span class="badge">${STATUS_LABEL[r.status]}</span>
-      <div><div class="r-name">${r.name} <span class="hint" style="display:inline">API ${r.api} · image ${r.imageArch}</span></div>
-      <div class="r-reasons">${r.reasons.join(' · ')}</div></div>`;
+    const badge = document.createElement('span');
+    badge.className = 'badge';
+    badge.textContent = STATUS_LABEL[r.status] || '';
+    const details = document.createElement('div');
+    const name = document.createElement('div');
+    name.className = 'r-name';
+    name.append(document.createTextNode(`${r.name} `));
+    const hint = document.createElement('span');
+    hint.className = 'hint';
+    hint.style.display = 'inline';
+    hint.textContent = `API ${r.api} · image ${r.imageArch}`;
+    name.appendChild(hint);
+    const reasons = document.createElement('div');
+    reasons.className = 'r-reasons';
+    reasons.textContent = r.reasons.join(' · ');
+    details.append(name, reasons);
+    div.append(badge, details);
     list.appendChild(div);
   }
 
@@ -122,13 +139,29 @@ async function refreshEmuPaired() {
   const box = $('#emu-paired'); if (!box) return;
   let list = [];
   try { list = await window.droid.portalPaired(); } catch {}
-  if (!list.length) { box.innerHTML = 'Aucun appareil appairé — appairez un téléphone par Bluetooth ou Wi-Fi ci-dessous.'; return; }
-  box.innerHTML = list.map(p => {
-    const sel = p.deviceId === emuPairedSel ? 'background:rgba(16,185,129,.18);border-color:#10b981' : '';
-    return `<div class="hint" data-pid="${p.deviceId}" style="cursor:pointer;border:1px solid var(--line,#2a3350);border-radius:10px;padding:8px 10px;margin:4px 0;${sel}">
-      🔑 <b>${p.name}</b> — appairé le ${new Date(p.since).toLocaleString()}${p.lastSeen ? `, vu le ${new Date(p.lastSeen).toLocaleString()}` : ''}${p.deviceId === emuPairedSel ? ' — <b>✅ sélectionné</b>' : ''}
-    </div>`;
-  }).join('');
+  box.replaceChildren();
+  if (!list.length) { box.textContent = 'Aucun appareil appairé — appairez un téléphone par Bluetooth ou Wi-Fi ci-dessous.'; return; }
+  for (const p of list) {
+    const selected = p.deviceId === emuPairedSel;
+    const card = document.createElement('div');
+    card.className = 'hint';
+    card.dataset.pid = p.deviceId;
+    card.style.cssText = 'cursor:pointer;border:1px solid var(--line,#2a3350);border-radius:10px;padding:8px 10px;margin:4px 0;';
+    if (selected) {
+      card.style.background = 'rgba(16,185,129,.18)';
+      card.style.borderColor = '#10b981';
+    }
+    const name = document.createElement('b');
+    name.textContent = p.name || 'Appareil';
+    card.append(document.createTextNode('🔑 '), name, document.createTextNode(` — appairé le ${new Date(p.since).toLocaleString()}`));
+    if (p.lastSeen) card.append(document.createTextNode(`, vu le ${new Date(p.lastSeen).toLocaleString()}`));
+    if (selected) {
+      const selectedLabel = document.createElement('b');
+      selectedLabel.textContent = ' — ✅ sélectionné';
+      card.appendChild(selectedLabel);
+    }
+    box.appendChild(card);
+  }
   box.querySelectorAll('[data-pid]').forEach(el => el.onclick = () => {
     emuPairedSel = el.dataset.pid; localStorage.setItem('droidweb.emuPairedSel', emuPairedSel); refreshEmuPaired();
   });
@@ -238,9 +271,16 @@ async function refreshPortal() {
     // Journal des connexions (tentatives / actifs / déconnexions)
     try {
       const cl = await window.droid.portalClients();
-      $('#clients-active').innerHTML = cl.active.length
-        ? '🟢 Connectés maintenant :<br>' + cl.active.map(a => `&nbsp;&nbsp;• ${a.ip} — ${a.via} — depuis ${new Date(a.since).toLocaleTimeString()}`).join('<br>')
-        : 'Aucun client connecté actuellement.';
+      const active = $('#clients-active');
+      active.replaceChildren();
+      if (cl.active.length) {
+        active.append(document.createTextNode('🟢 Connectés maintenant :'));
+        for (const a of cl.active) {
+          const line = document.createElement('div');
+          line.textContent = `  • ${a.ip} — ${a.via} — depuis ${new Date(a.since).toLocaleTimeString()}`;
+          active.appendChild(line);
+        }
+      } else active.textContent = 'Aucun client connecté actuellement.';
       const icone = { 'en-cours': '🟡', ok: '🟢', err: '❌', deco: '⚫', info: 'ℹ️' };
       $('#clients-log').textContent = cl.log.slice().reverse().map(e =>
         `${new Date(e.t).toLocaleTimeString()}  ${icone[e.status] || 'ℹ️'} ${e.event}  (${e.ip}${e.detail ? ' — ' + e.detail : ''}${e.reason ? ' ⚠ ' + e.reason : ''})`
@@ -253,20 +293,40 @@ async function refreshPortal() {
       el.innerHTML = '<div class="hint">😴 Aucun Android actif — démarrez l\'émulateur dans l\'onglet « ▶️ Émulateur ».</div>';
     } else {
       for (const d of devs) {
-        const wsBase = `http://${info.ip || 'localhost'}:${8000}`;
         const div = document.createElement('div');
         div.className = 'apk-item';
-        div.innerHTML = `<span class="a-name">🤖 ${d.model}<br><span class="a-size">${d.android}${d.battery ? ' · 🔋 ' + d.battery : ''} · ${d.serial}</span></span>`;
+        const label = document.createElement('span');
+        label.className = 'a-name';
+        label.append(document.createTextNode(`🤖 ${d.model || 'Android'}`), document.createElement('br'));
+        const sub = document.createElement('span');
+        sub.className = 'a-size';
+        sub.textContent = `${d.android || ''}${d.battery ? ' · 🔋 ' + d.battery : ''} · ${d.serial}`;
+        label.appendChild(sub);
         const b = document.createElement('button');
         b.className = 'mini launch';
         b.textContent = '▶ Ouvrir';
-        b.onclick = () => window.open(`${wsBase}/#!/action=stream&udid=${encodeURIComponent(d.serial)}`, '_blank');
+        b.onclick = () => {
+          const portalUrl = new URL(info.url);
+          const token = portalUrl.searchParams.get('token') || info.token || '';
+          const wsBase = `${portalUrl.origin}/ws-scrcpy`;
+          const streamWs = `${portalUrl.origin.replace(/^https:/, 'wss:')}/stream`;
+          const params = new URLSearchParams({
+            action: 'stream', udid: d.serial, player: 'broadway',
+            ws: `${streamWs}?action=goog-device-list&token=${encodeURIComponent(token)}`,
+            fitToScreen: '1',
+          });
+          window.open(`${wsBase}/?token=${encodeURIComponent(token)}#!${params.toString()}`, '_blank', 'noopener');
+        };
+        div.appendChild(label);
         div.appendChild(b);
         el.appendChild(div);
       }
     }
   } catch (e) {
-    $('#portal-devices').innerHTML = '<div class="hint">⚠ ' + e.message + '</div>';
+    const warning = document.createElement('div');
+    warning.className = 'hint';
+    warning.textContent = `⚠ ${e && e.message ? e.message : String(e)}`;
+    $('#portal-devices').replaceChildren(warning);
   }
 }
 $('#btn-portal-open').addEventListener('click', () => window.droid.portalOpen());
@@ -307,15 +367,37 @@ async function refreshConsole() {
     // Appareils appairés (clés persistantes)
     try {
       const paired = await window.droid.portalPaired();
-      $('#paired-list').innerHTML = paired.length
-        ? paired.map(p => `🔑 <b>${p.name}</b> — appairé le ${new Date(p.since).toLocaleString()}${p.lastSeen ? `, vu le ${new Date(p.lastSeen).toLocaleString()}` : ''} <button class="btn ghost mini" data-forget="${p.deviceId}">Oublier</button>`).join('<br>')
-        : 'Aucun appareil appairé — scannez le QR avec un téléphone pour l\'appairer.';
+      const pairedList = $('#paired-list');
+      pairedList.replaceChildren();
+      if (paired.length) {
+        for (const p of paired) {
+          const row = document.createElement('div');
+          const name = document.createElement('b');
+          name.textContent = p.name || 'Appareil';
+          row.append(document.createTextNode('🔑 '), name, document.createTextNode(` — appairé le ${new Date(p.since).toLocaleString()}`));
+          if (p.lastSeen) row.append(document.createTextNode(`, vu le ${new Date(p.lastSeen).toLocaleString()}`));
+          const forget = document.createElement('button');
+          forget.className = 'btn ghost mini';
+          forget.dataset.forget = p.deviceId;
+          forget.textContent = 'Oublier';
+          row.appendChild(forget);
+          pairedList.appendChild(row);
+        }
+      } else pairedList.textContent = 'Aucun appareil appairé — scannez le QR avec un téléphone pour l\'appairer.';
       $$('#paired-list [data-forget]').forEach(b => b.onclick = async () => { await window.droid.portalPaired(b.dataset.forget); refreshConsole(); });
     } catch {}
     const cl = await window.droid.portalClients();
-    $('#console-active').innerHTML = cl.active.length
-      ? cl.active.map(a => `🖥 <b>${a.ip}</b> — ${a.via} — depuis ${new Date(a.since).toLocaleTimeString()}`).join('<br>')
-      : 'Aucun client connecté actuellement.';
+    const consoleActive = $('#console-active');
+    consoleActive.replaceChildren();
+    if (cl.active.length) {
+      for (const a of cl.active) {
+        const row = document.createElement('div');
+        const ip = document.createElement('b');
+        ip.textContent = a.ip;
+        row.append(document.createTextNode('🖥 '), ip, document.createTextNode(` — ${a.via} — depuis ${new Date(a.since).toLocaleTimeString()}`));
+        consoleActive.appendChild(row);
+      }
+    } else consoleActive.textContent = 'Aucun client connecté actuellement.';
     const icone = { 'en-cours': '🟡', ok: '🟢', err: '❌', deco: '⚫', info: 'ℹ️' };
     $('#console-log').textContent = cl.log.slice().reverse().map(e =>
       `${new Date(e.t).toLocaleTimeString()}  ${icone[e.status] || 'ℹ️'} ${e.event}  (${e.ip}${e.detail ? ' — ' + e.detail : ''}${e.reason ? ' ⚠ ' + e.reason : ''})`
@@ -391,7 +473,11 @@ async function refreshApks() {
   for (const a of list) {
     const div = document.createElement('div');
     div.className = 'apk-item';
-    div.innerHTML = `<span class="a-name">📦 ${a.name}</span><span class="a-size">${fmtSize(a.size)}</span>`;
+    const name = document.createElement('span');
+    name.className = 'a-name'; name.textContent = `📦 ${a.name}`;
+    const size = document.createElement('span');
+    size.className = 'a-size'; size.textContent = fmtSize(a.size);
+    div.append(name, size);
     const bInstall = document.createElement('button');
     bInstall.className = 'mini launch'; bInstall.textContent = 'Installer';
     bInstall.onclick = async () => { bInstall.disabled = true; const ok = await window.droid.apkInstallOne(a.name); bInstall.textContent = ok ? '✔ Installé' : '✘ Échec'; };
@@ -412,7 +498,11 @@ async function refreshApps() {
     for (const a of apps) {
       const div = document.createElement('div');
       div.className = 'apk-item';
-      div.innerHTML = `<span class="a-name">🤖 ${a.label}<br><span class="a-size">${a.package}</span></span>`;
+      const name = document.createElement('span');
+      name.className = 'a-name'; name.append(document.createTextNode(`🤖 ${a.label}`), document.createElement('br'));
+      const packageName = document.createElement('span');
+      packageName.className = 'a-size'; packageName.textContent = a.package;
+      name.appendChild(packageName);
       const bL = document.createElement('button');
       bL.className = 'mini launch'; bL.textContent = 'Lancer';
       bL.onclick = () => window.droid.appsLaunch(a.package);
@@ -422,7 +512,12 @@ async function refreshApps() {
       div.appendChild(bL); div.appendChild(bU);
       el.appendChild(div);
     }
-  } catch (e) { el.innerHTML = '<div class="hint">⚠ ' + e.message + '</div>'; }
+  } catch (e) {
+    const warning = document.createElement('div');
+    warning.className = 'hint';
+    warning.textContent = `⚠ ${e && e.message ? e.message : String(e)}`;
+    el.replaceChildren(warning);
+  }
 }
 $('#btn-refresh-apps').addEventListener('click', refreshApps);
 $('#btn-pick').addEventListener('click', async () => { await window.droid.apkPick(); refreshApks(); });

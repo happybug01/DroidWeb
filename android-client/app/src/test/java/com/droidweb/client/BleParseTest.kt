@@ -43,4 +43,11 @@ class BleParseTest {
         assertEquals("DroidWeb", b!!.name)
         assertEquals("192.168.1.60", b.host)
     }
+
+    @Test fun selectionneLeSignalLePlusFort() {
+        val faible = parseBleServiceData(pkt, -82)!!
+        val fort = parseBleServiceData(pkt, -41)!!
+        assertEquals(fort, strongestBleServer(faible, fort))
+        assertEquals(faible, strongestBleServer(faible, null))
+    }
 }

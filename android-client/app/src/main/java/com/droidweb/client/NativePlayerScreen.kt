@@ -163,7 +163,7 @@ fun NativePlayerScreen(
                                 if (!started) { started = true; player.start() }
                             }
                             override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) {}
-                            override fun surfaceDestroyed(h: SurfaceHolder) {}
+                            override fun surfaceDestroyed(h: SurfaceHolder) { player.detachSurface(h.surface) }
                         })
                         setOnTouchListener { v, ev ->
                             val vw = ui.videoW; val vh = ui.videoH

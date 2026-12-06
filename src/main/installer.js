@@ -68,18 +68,43 @@ function envWithTools() {
 function run(cmd, args, opts = {}) {
   return new Promise((resolve) => {
     const env = envWithTools();
-    const p = spawn(cmd, args, { env, shell: process.platform === 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
+    const p = spawn(cmd, args, { env, cwd: opts.cwd, shell: process.platform === 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
     if (opts.input) p.stdin.write(opts.input);
     p.stdin.end(); // ferme stdin : indispensable pour sdkmanager --licenses / avdmanager
     let out = '';
+    let settled = false;
+    let timer = null;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(result);
+    };
     const onData = (d) => {
       out += d.toString();
       if (opts.onData) opts.onData(d.toString());
     };
     p.stdout.on('data', onData);
     p.stderr.on('data', onData);
-    p.on('close', (code) => resolve({ code, out }));
-    p.on('error', (e) => resolve({ code: -1, out: String(e) }));
+    p.on('close', (code) => finish({ code, out }));
+    p.on('error', (e) => finish({ code: -1, out: String(e) }));
+    if (Number.isFinite(opts.timeout) && opts.timeout > 0) {
+      timer = setTimeout(() => {
+        out += `\nCommand timed out after ${opts.timeout} ms: ${cmd}`;
+        try {
+          if (process.platform === 'win32' && p.pid) {
+            execFileSync('taskkill', ['/PID', String(Math.trunc(p.pid)), '/T', '/F'], { stdio: 'ignore' });
+          } else {
+            p.kill('SIGTERM');
+          }
+        } catch { try { p.kill('SIGTERM'); } catch {} }
+        const forceTimer = setTimeout(() => {
+          if (p.exitCode === null) { try { p.kill('SIGKILL'); } catch {} }
+        }, 1000);
+        if (typeof forceTimer.unref === 'function') forceTimer.unref();
+        finish({ code: -2, out });
+      }, opts.timeout);
+    }
   });
 }
 

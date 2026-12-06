@@ -7,6 +7,7 @@
   "scripts": {
     "start": "electron .",
     "benchmark": "node src/main/cli.js --benchmark",
+    "test": "node --test tests/diagnostics.test.js",
     "dist": "electron-builder --publish never",
     "dist:mac": "electron-builder --mac --publish never",
     "dist:win": "electron-builder --win --publish never",

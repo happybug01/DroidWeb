@@ -73,7 +73,7 @@
       <p class="lead">Tout se télécharge automatiquement (~4 Go au premier lancement).</p>
       <div class="card">
         <h3>1 · Version d'Android à installer</h3>
-        <select id="sel-api"></select>
+        <select id="sel-api" aria-label="Version d'Android à installer"></select>
         <div id="sel-api-info" class="hint"></div>
         <p class="hint">Cette liste = versions <b>disponibles au téléchargement</b> (pas encore installées). Les appareils déjà installés sur cette machine sont dans le sélecteur « à lancer » en dessous.</p>
       </div>
@@ -93,7 +93,7 @@
       </div>
       <div class="card">
         <h3>4 · Mémoire allouée à Android</h3>
-        <select id="sel-ram">
+        <select id="sel-ram" aria-label="Mémoire à allouer à Android">
           <option value="2048">2 Go (machine légère)</option>
           <option value="3072" selected>3 Go (recommandé)</option>
           <option value="4096">4 Go (machine confortable)</option>
@@ -148,7 +148,7 @@
       </div>
       <div class="card">
         <h3>📱 Appareil installé à lancer</h3>
-        <select id="sel-avd" style="min-width:280px"></select>
+        <select id="sel-avd" aria-label="Appareil Android installé à lancer" style="min-width:280px"></select>
         <p class="hint">Uniquement les appareils <b>déjà installés</b> sur cette machine (avec/sans Google).</p>
         <div class="hint" style="margin-top:6px">Plusieurs versions installées ? Choisissez ici laquelle lancer. Pour en installer une autre : onglet « ⬇️ Installer ».</div>
       </div>
@@ -276,10 +276,10 @@
           <button class="preset" data-preset="manuel">🛠 Manuel</button>
         </div>
         <div class="sliders hidden" id="q-sliders">
-          <div><label>Débit vidéo : <span class="val" id="qv-vBitrate">8</span> Mbit/s</label><input type="range" id="qvBitrate" min="1" max="32" value="8"></div>
-          <div><label>Images/s max : <span class="val" id="qv-vMaxFps">60</span></label><input type="range" id="qvMaxFps" min="15" max="120" step="5" value="60"></div>
-          <div><label>Résolution max : <span class="val" id="qv-vMaxSize">1920</span> px</label><input type="range" id="qvMaxSize" min="480" max="2160" step="80" value="1920"></div>
-          <div><label>Image clé toutes les : <span class="val" id="qv-vIFrame">5</span> s</label><input type="range" id="qvIFrame" min="1" max="10" value="5"></div>
+          <div><label for="qvBitrate">Débit vidéo : <span class="val" id="qv-vBitrate">8</span> Mbit/s</label><input type="range" id="qvBitrate" min="1" max="32" value="8"></div>
+          <div><label for="qvMaxFps">Images/s max : <span class="val" id="qv-vMaxFps">60</span></label><input type="range" id="qvMaxFps" min="15" max="120" step="5" value="60"></div>
+          <div><label for="qvMaxSize">Résolution max : <span class="val" id="qv-vMaxSize">1920</span> px</label><input type="range" id="qvMaxSize" min="480" max="2160" step="80" value="1920"></div>
+          <div><label for="qvIFrame">Image clé toutes les : <span class="val" id="qv-vIFrame">5</span> s</label><input type="range" id="qvIFrame" min="1" max="10" value="5"></div>
         </div>
         <p class="hint">Ces réglages deviennent le <b>défaut du portail web</b> (port 8001) ; chaque navigateur/appareil peut ensuite les changer localement (mémorisés sur l'appareil). « Haute qualité » = plus de latence ; « Faible latence » = image réduite + réactive (utile pour jouer).</p>
       </div>
@@ -287,7 +287,7 @@
         <h3>🔍 Taille du texte de l'interface</h3>
         <p class="hint">Pour les grandes polices système (accessibilité) : agrandissez le texte de toute l'interface DroidWeb.</p>
         <div class="sliders">
-          <div><label>Zoom de l'interface : <span class="val" id="qv-zoom">100</span> %</label><input type="range" id="qvZoom" min="80" max="200" step="5" value="100"></div>
+          <div><label for="qvZoom">Zoom de l'interface : <span class="val" id="qv-zoom">100</span> %</label><input type="range" id="qvZoom" min="80" max="200" step="5" value="100"></div>
         </div>
       </div>
       <div class="card">

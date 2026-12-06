@@ -12,10 +12,12 @@ import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.suspendCancellableCoroutine
-
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 /** Service BLE annoncé par le Mac DroidWeb : UUID 16-bit 0xFE44. */
@@ -36,7 +38,8 @@ fun hasBlePermissions(ctx: Context): Boolean =
 
 /**
  * Scanne les annonces BLE DroidWeb (service 0xFE44) pendant [timeoutMs].
- * Retourne la première annonce trouvée (la plus forte en RSSI si plusieurs).
+ * Le manufacturerSpecificData d'Android exclut déjà l'identifiant fabricant 0xFFFF.
+ * Retourne, à la fin de la fenêtre, l'annonce valide reçue avec le meilleur RSSI.
  */
 @SuppressLint("MissingPermission")
 suspend fun scanBle(ctx: Context, timeoutMs: Long = 15000): BleServer? {
@@ -49,34 +52,46 @@ suspend fun scanBle(ctx: Context, timeoutMs: Long = 15000): BleServer? {
         .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
         .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
         .build()
-    var best: BleServer? = null
     return suspendCancellableCoroutine { cont ->
-        val cb = object : ScanCallback() {
+        val lock = Any()
+        var best: BleServer? = null
+        val finished = AtomicBoolean(false)
+        val handler = Handler(Looper.getMainLooper())
+        lateinit var callback: ScanCallback
+        lateinit var timeout: Runnable
+
+        fun bestSoFar(): BleServer? = synchronized(lock) { best }
+        fun finish(result: BleServer?) {
+            if (!finished.compareAndSet(false, true)) return
+            handler.removeCallbacks(timeout)
+            try { scanner.stopScan(callback) } catch (_: Exception) {}
+            if (cont.isActive) cont.resume(result)
+        }
+
+        timeout = Runnable { finish(bestSoFar()) }
+        callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                // Paquet = manufacturer data, company ID 0xFFFF (test) + payload 'D','W',v3,ip,port,flags,name
-                val mfg = result.scanRecord?.manufacturerSpecificData?.get(0xFFFF) ?: return
-                if (mfg.size < 12) return
-                val parsed = parseBleServiceData(mfg.copyOfRange(2, mfg.size), result.rssi)
-                if (parsed != null && (best == null || parsed.rssi > best!!.rssi)) best = parsed
-                if (parsed != null && !cont.isActive) return
-                if (parsed != null) cont.resume(parsed)
+                // Android fournit ici uniquement le payload DW (l'ID fabricant est séparé).
+                val manufacturerData = result.scanRecord?.manufacturerSpecificData?.get(0xFFFF) ?: return
+                val parsed = parseBleServiceData(manufacturerData, result.rssi) ?: return
+                synchronized(lock) { best = strongestBleServer(best, parsed) }
             }
+
             override fun onScanFailed(errorCode: Int) {
-                if (cont.isActive) cont.resume(null)
+                finish(bestSoFar())
             }
         }
         try {
-            scanner.startScan(listOf(filter), settings, cb)
+            scanner.startScan(listOf(filter), settings, callback)
         } catch (_: Exception) {
-            cont.resume(null); return@suspendCancellableCoroutine
+            finish(null)
+            return@suspendCancellableCoroutine
         }
         cont.invokeOnCancellation {
-            try { scanner.stopScan(cb) } catch (_: Exception) {}
+            finished.set(true)
+            handler.removeCallbacks(timeout)
+            try { scanner.stopScan(callback) } catch (_: Exception) {}
         }
-        // timeout
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            try { scanner.stopScan(cb) } catch (_: Exception) {}
-            if (cont.isActive) cont.resume(best)
-        }, timeoutMs)
+        handler.postDelayed(timeout, timeoutMs.coerceAtLeast(1L))
     }
 }

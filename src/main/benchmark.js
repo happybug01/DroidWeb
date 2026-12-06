@@ -37,6 +37,14 @@ function cpuBenchMs() {
   });
 }
 
+function kvmAccessible(fileSystem = fs) {
+  try {
+    if (!fileSystem.existsSync('/dev/kvm')) return false;
+    fileSystem.accessSync('/dev/kvm', fileSystem.constants.R_OK | fileSystem.constants.W_OK);
+    return true;
+  } catch { return false; }
+}
+
 function detectVirtualization(platform, arch) {
   if (platform === 'darwin') {
     if (arch === 'arm64') {
@@ -48,8 +56,7 @@ function detectVirtualization(platform, arch) {
     return { available: vmx, detail: vmx ? 'VT-x détecté (Intel)' : 'VT-x non détecté — activez la virtualisation dans le BIOS' };
   }
   if (platform === 'linux') {
-    let ok = false;
-    try { ok = fs.existsSync('/dev/kvm') && !!fs.accessSync('/dev/kvm', fs.constants.R_OK | fs.constants.W_OK); } catch { ok = false; }
+    const ok = kvmAccessible();
     const flag = sh("grep -m1 -oE 'vmx|svm' /proc/cpuinfo");
     if (ok) return { available: true, detail: 'KVM disponible (/dev/kvm)' };
     return {
@@ -105,4 +112,4 @@ async function runBenchmark() {
   };
 }
 
-module.exports = { runBenchmark };
+module.exports = { runBenchmark, kvmAccessible };

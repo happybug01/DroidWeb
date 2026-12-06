@@ -9,6 +9,13 @@ data class BleServer(
     val rssi: Int,
 )
 
+/** Conserve l’annonceur au signal le plus fort (RSSI le plus proche de zéro). */
+fun strongestBleServer(current: BleServer?, candidate: BleServer?): BleServer? = when {
+    candidate == null -> current
+    current == null || candidate.rssi > current.rssi -> candidate
+    else -> current
+}
+
 /**
  * Parse le service data binaire de l'annonce DroidWeb :
  * 'D','W', version(1), ip(4), port(2 BE), flags(1: bit0=internet), name(utf8, le reste).
